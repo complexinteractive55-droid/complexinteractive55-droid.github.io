@@ -668,10 +668,20 @@ async function inicioPersonal(m) {
 }
 
 // ---------------------------------------------------------------- Entrar
+function demoPermitido() {
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || localStorage.getItem('nodo_demo') === '1';
+  } catch { return false; }
+}
+
 function pantallaEntrar(modo = 'entrar') {
   const app = $('#app');
   delete app.dataset.armado;
   const registro = modo === 'registro';
+  // 30-nov-2026 (Fabio): el botón «Probar el modo demo» ya no se muestra a nadie. Solo aparece en este equipo de desarrollo
+  // (localhost) o si el navegador tiene la marca nodo_demo=1 (la ponen las pruebas automáticas). El modo demo sigue en el código.
+  const demoVisible = demoPermitido();
+  const instalar = botonInstalar('btn btn-ancho btn-instalar');
   app.innerHTML = `
     <div class="entrada">
       <div class="entrada-caja">
@@ -689,14 +699,15 @@ function pantallaEntrar(modo = 'entrar') {
         <div class="entrada-pie">
           ${registro ? '<button class="btn-link" data-ir="entrar">Ya tengo cuenta</button>' : '<button class="btn-link" data-ir="registro">Crear cuenta</button> · <button class="btn-link" data-ir="olvido">Olvidé mi contraseña</button>'}
         </div>
-        <div class="separador"><span>o</span></div>
-        <button class="btn btn-ancho" id="btn-demo">Probar el modo demo</button>
-        ${botonInstalar('btn btn-ancho btn-instalar')}
+        ${demoVisible || instalar ? '<div class="separador"><span>o</span></div>' : ''}
+        ${demoVisible ? '<button class="btn btn-ancho" id="btn-demo">Probar el modo demo</button>' : ''}
+        ${instalar}
         <p class="nota-pie">v${esc(APP_VERSION)}</p>
       </div>
     </div>`;
   app.querySelectorAll('[data-ir]').forEach((b) => (b.onclick = () => (b.dataset.ir === 'olvido' ? olvido() : pantallaEntrar(b.dataset.ir))));
-  $('#btn-demo').onclick = entrarDemo;
+  const bDemo = $('#btn-demo');
+  if (bDemo) bDemo.onclick = entrarDemo;
   // Entrar con huella (llave de acceso): solo si el equipo la tiene
   const bHuella = $('#btn-huella');
   if (bHuella) huellaEnEsteEquipo().then((si) => { bHuella.hidden = !si; });
@@ -1163,6 +1174,8 @@ async function arrancar() {
   // Si hay una versión nueva pendiente, el cambio de pantalla la toma (la pantalla de destino abre ya en la versión nueva)
   window.addEventListener('hashchange', () => { if (!actualizarAlNavegar()) navegar(); });
   try {
+    // Quien quedó en el demo en un equipo donde el demo ya no se ofrece vuelve a la app real (30-nov-2026)
+    if (pref('modo') === 'demo' && !demoPermitido()) pref('modo', 'real');
     E.db = pref('modo') === 'demo' ? (await cargarSemillaDemo(), crearDbDemo()) : await crearDbSupabase();
   } catch (e) {
     // Sin internet al abrir: se puede seguir con el demo

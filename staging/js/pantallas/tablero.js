@@ -55,7 +55,10 @@ export async function montarColumnaDia(sec, b, opciones = {}) {
     const a = construirAgenda({ ahora: f.ahora(), ...f.datos, etiquetar: f.etiquetar });
     const fuera = a.items.filter((x) => x.fin <= RANGO_TABLERO.ini || x.ini >= RANGO_TABLERO.fin).length;
     sec.querySelector('[data-dia-cab]').innerHTML = cabeceraDiaHTML(a);
-    sec.querySelector('[data-dia-notas]').innerHTML = notasHTML(a) + (fuera ? `<a class="dia-fuera" href="#/calendario?vista=semana" data-dia-fuera>+ ${fuera} fuera de 7 a.m.–7 p.m.</a>` : '');
+    sec.querySelector('[data-dia-notas]').innerHTML = notasHTML(a) + (fuera ? `<a class="dia-fuera" href="#/calendario?vista=semana&fecha=${a.fecha}" data-dia-fuera>+ ${fuera} fuera de 7 a.m.–7 p.m.</a>` : '');
+    // «Ver semana» abre la semana del día que muestra la columna (hora del servidor), no la del reloj del equipo (30-nov-2026)
+    const vs = sec.querySelector('[data-ver-semana]');
+    if (vs) vs.setAttribute('href', `#/calendario?vista=semana&fecha=${a.fecha}`);
     vista.innerHTML = lienzoHTML(a, RANGO_TABLERO);
     ajustar();
   };
