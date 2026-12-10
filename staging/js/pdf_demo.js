@@ -1,3 +1,4 @@
+import { patoEnHoja, patoOperadoresPdf } from './pato.js';
 // PDF del MODO DEMO (sin servidor ni plantilla oficial): un documento sencillo y real (texto seleccionable, tildes, varias páginas)
 // con el contenido GUARDADO de la circular, marcado «DEMO», para probar el envío a la bandeja sin datos reales. La circular oficial
 // la dibuja siempre el servidor (Edge Function circular-documentos) con la plantilla aprobada del colegio.
@@ -22,6 +23,10 @@ function partir(texto, tam, ancho) {
   }
   return out;
 }
+
+// Patito de fondo: gris 0,93 = negro al 7 % sobre papel blanco, igual que el PDF del servidor; la matriz voltea la y del SVG
+const PATO_PDF = (() => { const p = patoEnHoja(ANCHO, ALTO), e = +p.escala.toFixed(4); return `q 0.93 g ${e} 0 0 ${-e} ${+p.x.toFixed(2)} ${+(ALTO - p.arriba).toFixed(2)} cm ${patoOperadoresPdf()} Q
+`; })();
 
 export function pdfDemo(datos, consecutivo, colegio) {
   const lineas = [];
@@ -51,7 +56,7 @@ export function pdfDemo(datos, consecutivo, colegio) {
   const raiz = objs.length + paginas.length * 2 + 1; // el árbol de páginas va después de las páginas (contenido + página cada una)
   const kids = [];
   paginas.forEach((pg, n) => {
-    let y = ALTO - MARGEN, s = '';
+    let y = ALTO - MARGEN, s = PATO_PDF; // patito de fondo, debajo del texto (10-dic-2026)
     for (const l of pg) { if (l.t) s += `BT /${l.negrita ? 'B' : 'N'} ${l.tam || CUERPO} Tf ${MARGEN + (l.sangria || 0)} ${y} Td (${winAnsi(l.t)}) Tj ET\n`; y -= LINEA; }
     s += `BT /N 8 Tf ${MARGEN} 30 Td (${winAnsi(`${consecutivo || ''} · página ${n + 1} de ${paginas.length} · DEMO`)}) Tj ET\n`;
     const c = obj(`<< /Length ${new TextEncoder().encode(s).length} >>\nstream\n${s}endstream`);

@@ -1,6 +1,6 @@
 // Complex_ — arranque, enrutador y armazón de la app.
 import { crearDbSupabase, crearDbDemo, cargarSemillaDemo, huellaEnEsteEquipo } from './db.js';
-import { E, pref, base, cargarYo, elegirColegio, cambiarRol, refrescarMembresias, cargarPersonas, elegirPersona, personaActiva, viendoHijo, logoHTML, aplicarMarca, fotos, olvidarFoto, olvidarFotos, miTitulo, esAdministrador } from './estado.js';
+import { E, pref, base, cargarYo, elegirColegio, cambiarRol, refrescarMembresias, cargarPersonas, elegirPersona, personaActiva, viendoHijo, SER_VISIBLE, logoHTML, aplicarMarca, fotos, olvidarFoto, olvidarFotos, miTitulo, esAdministrador } from './estado.js';
 import { esc, $, aviso, ventana, leerForm, confirmar, ROL, nombreRol, nombre, iniciales, etiquetarTablas, fecha, fechaHora, vacio } from './ui.js';
 import { APP_VERSION } from './config.js';
 import { icono, iconoRuta, ICONO_GRUPO, vigilarBotones } from './iconos.js';
@@ -231,8 +231,8 @@ const RUTAS = [
   ['salas', async (_, m) => (await pant.salas()).salas(m)],
   ['sala/:id', async (p, m) => (await pant.salas()).sala(m, p)],
   ['manual', async (_, m) => (await pant.manual()).manual(m)], // Manual de Convivencia (18-nov-2026): toda la comunidad
-  ['ser', async (_, m) => (await pant.ser()).ser(m)], // SER · conversación privada con Psicología (15-nov-2026)
-  ['ser/:id', async (p, m) => (await pant.ser()).conversacion(m, p)],
+  ['ser', async (_, m) => SER_VISIBLE ? (await pant.ser()).ser(m) : (location.hash = '#/inicio')], // SER · conversación privada con Psicología (15-nov-2026)
+  ['ser/:id', async (p, m) => SER_VISIBLE ? (await pant.ser()).conversacion(m, p) : (location.hash = '#/inicio')],
   ['aviso/:id', async (p, m) => (await pant.salas()).avisoDetalle(m, p)],
   ['espacios', async (p, m) => (await pant.espacios()).solicitud(m, p)],
   ['espacios-solicitudes', async (p, m) => (await pant.espacios()).solicitudesAdmin(m, p)],
@@ -386,7 +386,7 @@ function menuBase() {
   const perfilG = (extra = []) => ({ t: 'Perfil', ic: '👤', items: [['info-personal', 'Información personal'], ...(E.rol === 'acudiente' || E.rol === 'estudiante' ? [['edocs', 'E-docs']] : []), ['perfil', 'Mi cuenta y ajustes'], ...extra, ['ayuda', 'Ayuda']] });
   const conSalas = (g) => conSer({ ...g, items: [...g.items, ['salas', 'Salas de sección']] }); // chats de sección y avisos (personal)
   // SER (Fabio, 16-nov-2026: «lo deben tener todos los perfiles»): todos, al final de Comunicación; quien lo responde ve ahí su bandeja
-  function conSer(g) { return { ...g, items: [...g.items, ['ser', 'SER', 'ser']] }; }
+  function conSer(g) { if (!SER_VISIBLE) return g; return { ...g, items: [...g.items, ['ser', 'SER', 'ser']] }; }
   if (E.rol === 'admin') return [tablero, conSalas(COMUNICACION),
     { t: 'Comunidad', ic: '👥', items: [['calendario', 'Calendario'], ['manual', 'Manual de convivencia'], ['personas', 'Personas'], ['seguimientos', 'Seguimientos'], ['compromisos', 'Compromisos'], ['ausencias', 'Ausencias reportadas'], ['procesos', 'Procesos en línea'], ['archivos', 'Archivos']] },
     { t: 'Académico', ic: '🎓', items: [['estructura', 'Estructura del colegio'], ['horario', 'Horarios'], ['album', 'Álbum por curso'], ['planeaciones', 'Planeaciones'], ['reportes', 'Reportes'], ['espacios-solicitudes', 'Solicitudes de espacios']] },
@@ -591,6 +591,7 @@ function pintarPQRS() {
 // SER · Psicología: mensajes sin leer en el menú; si la persona designada cambió (la designaron o se la quitaron), se repinta el
 // menú con o sin «SER · Psicología», y en su Tablero sale la tarjeta de SER.
 async function contadorSER() {
+  if (!SER_VISIBLE) return;
   if (!E.colegio || viendoHijo()) return;
   const antes = !!(E.ser?.colegio === E.colegio.id && E.ser.soy_responsable);
   const s = await (await pant.ser()).estadoSER().catch(() => null);
@@ -668,7 +669,11 @@ async function inicioPersonal(m) {
 }
 
 // ---------------------------------------------------------------- Entrar
+// 10-dic-2026 (Fabio): «sería genial que vuelvan las cuentas demo para que las personas miren cómo se ve la app» → el botón
+// vuelve para TODOS (datos ficticios que viven solo en el navegador; nada del colegio real). false = como el 30-nov (solo localhost).
+const DEMO_PUBLICO = true;
 function demoPermitido() {
+  if (DEMO_PUBLICO) return true;
   try {
     return ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || localStorage.getItem('nodo_demo') === '1';
   } catch { return false; }
