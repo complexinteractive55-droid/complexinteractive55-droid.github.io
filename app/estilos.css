@@ -354,7 +354,7 @@ input.nota:disabled { background: transparent; border-color: transparent; color:
 .ventana-pdf .ventana-cuerpo > p { margin: 0; font-size: 14px; }
 .ventana-pdf .circ-visor { flex: 1 1 auto; min-height: 0; height: auto; margin: 0; }
 /* La hoja simula el papel: blanca también en modo oscuro */
-.circ-hoja { --papel: #fff; --tinta: #1b1b1b; --linea: #9aa3b2; background: var(--papel); color: var(--tinta); border-radius: 6px; padding: 22px 20px; box-shadow: var(--sombra); font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; }
+.circ-hoja { --papel: #fff; --tinta: #1b1b1b; --linea: #9aa3b2; background: url(img/pato.svg) center 58% / 60% auto no-repeat, var(--papel); color: var(--tinta); border-radius: 6px; padding: 22px 20px; box-shadow: var(--sombra); font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; }
 .circ-membrete { display: flex; align-items: center; gap: 10px; border-bottom: 2px solid var(--linea); padding-bottom: 10px; margin-bottom: 14px; }
 .circ-logo { width: 40px; height: 40px; object-fit: contain; }
 .circ-cuadro { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
