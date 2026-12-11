@@ -313,7 +313,7 @@ function abrirPanel(conPregunta) {
   }
   if (conPregunta) preguntar(conPregunta); else if (!matchMedia('(pointer: coarse)').matches) ta.focus(); // en el celular no se abre el teclado solo: tapaba las sugerencias
 }
-function cerrarPanel() { if (dictando) { try { dictando.abort(); } catch {} dictando = null; } $('#ia-panel')?.ajusteTeclado?.(); $('#ia-panel')?.remove(); const o = $('#ia-orbe'); if (o) { o.hidden = false; o.focus(); } }
+function cerrarPanel() { dictando?.abortar(); $('#ia-panel')?.ajusteTeclado?.(); $('#ia-panel')?.remove(); const o = $('#ia-orbe'); if (o) { o.hidden = false; o.focus(); } }
 // La IA a veces responde con **negrita**: se muestra como negrita (el texto ya va escapado, así que no entra HTML ajeno)
 const conFormato = (t) => esc(t).replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|\n)#{1,4} +/g, '$1');
 const burbuja = (m) => `<div class="ia-msg ${m.quien}">${m.quien === 'ella' ? conFormato(m.texto) : esc(m.texto)}</div>`;
@@ -487,22 +487,59 @@ let dictando = null;
 // Dictado (Fabio, 11-dic: «cuando yo termino de hablar y enviar, tiene que terminar de hacer el completado del texto para ahí sí
 // enviarlo»). Ya NO se envía solo en una pausa (cortaba la frase): escucha hasta que la persona toca Enviar (o el micrófono otra vez),
 // y al Enviar se espera a que el dictado entregue el texto FINAL antes de mandarlo.
+// 11-dic tarde (Fabio: «no sirve a veces el reconocimiento de voz»): en el iPhone el modo continuo falla a ratos (se corta sin
+// texto o repite frases). Ahora escucha por TRAMOS cortos y vuelve a arrancar solo mientras el micrófono siga rojo, sumando el texto
+// de cada tramo; y si algo falla lo DICE (permiso, dictado apagado, sin internet, no te escuché) en vez de apagarse en silencio.
+const FALLAS_DICTADO = {
+  'not-allowed': 'No tengo permiso para el micrófono. Permítelo para esta página (en el iPhone: Ajustes → Safari → Micrófono).',
+  'service-not-allowed': 'El dictado está apagado en este equipo. En el iPhone: Ajustes → General → Teclado → Activar Dictado.',
+  'audio-capture': 'No encontré el micrófono. Revisa que ninguna otra app lo esté usando.',
+  network: 'El dictado necesita internet. Inténtalo otra vez.',
+  'no-speech': 'No te escuché. Toca el micrófono y habla cerca del teléfono.',
+  'language-not-supported': 'Este equipo no dicta en español. Prueba con el micrófono del teclado.',
+};
 function dictar(boton, ta) {
-  if (dictando) { try { dictando.stop(); } catch {} return; }
-  const r = new Reconocer();
-  r.lang = 'es-CO'; r.interimResults = true; r.continuous = true;
-  const base = ta.value.trim() ? ta.value.trim() + ' ' : '';
-  let listo; r.terminado = new Promise((ok) => (listo = ok));
-  r.onresult = (e) => { ta.value = base + [...e.results].map((x) => x[0].transcript).join('').trim(); ta.dispatchEvent(new Event('input')); };
-  r.onend = r.onerror = () => { if (dictando === r) dictando = null; boton.classList.remove('activo'); listo(); };
-  dictando = r; boton.classList.add('activo');
-  try { r.start(); } catch { r.onend(); }
+  if (dictando) { dictando.parar(); return; }
+  let fijo = ta.value.trim() ? ta.value.trim() + ' ' : ''; // lo ya escrito y los tramos terminados
+  let vivo = true, rec = null, listo, oyo = false, tramos = 0, mudos = 0;
+  const sesion = { escribe: true, terminado: new Promise((ok) => (listo = ok)) };
+  const placeholder = ta.placeholder;
+  const terminar = (falla) => {
+    vivo = false; if (dictando === sesion) dictando = null;
+    boton.classList.remove('activo'); ta.placeholder = placeholder; listo();
+    if (falla && sesion.escribe) nota(FALLAS_DICTADO[falla] || 'El dictado se detuvo. Toca el micrófono otra vez o usa el micrófono del teclado.');
+  };
+  const arrancar = () => {
+    const r = new Reconocer(); rec = r; tramos++;
+    r.lang = 'es-CO'; r.interimResults = true; r.continuous = false;
+    let tramo = '', falla = '';
+    r.onresult = (e) => {
+      if (!sesion.escribe) return;
+      tramo = [...e.results].map((x) => x[0].transcript).join('').trim();
+      if (tramo) { oyo = true; mudos = 0; }
+      ta.value = (fijo + tramo).trim(); ta.dispatchEvent(new Event('input'));
+    };
+    r.onerror = (e) => { falla = e.error || 'desconocido'; };
+    r.onend = () => {
+      if (tramo) fijo = (fijo + tramo).trim() + ' ';
+      if (!tramo && (!falla || falla === 'no-speech')) mudos++;
+      const seguir = vivo && tramos < 40 && mudos < 3 && (!falla || falla === 'no-speech' || falla === 'aborted');
+      if (seguir) { try { arrancar(); return; } catch { if (oyo) return terminar(); return terminar('desconocido'); } }
+      if (!vivo || oyo) return terminar(falla && !['no-speech', 'aborted'].includes(falla) && !oyo ? falla : ''); // si ya hay texto, se queda
+      terminar(falla || (mudos >= 3 ? 'no-speech' : 'desconocido'));
+    };
+    r.start();
+  };
+  sesion.parar = () => { vivo = false; try { rec?.stop(); } catch { terminar(); } setTimeout(() => { if (dictando === sesion) sesion.abortar(); }, 3000); }; // si el equipo nunca avisa el final, se apaga igual
+  sesion.abortar = () => { vivo = false; sesion.escribe = false; try { rec?.abort(); } catch {} terminar(); };
+  dictando = sesion; boton.classList.add('activo'); ta.placeholder = 'Te escucho… toca Enviar cuando termines';
+  try { arrancar(); } catch { terminar('desconocido'); }
 }
 async function terminarDictado() {
-  const r = dictando; if (!r) return;
-  try { r.stop(); } catch {}
-  await Promise.race([r.terminado, new Promise((ok) => setTimeout(ok, 2500))]);
-  r.onresult = null; if (dictando === r) { try { r.abort(); } catch {} dictando = null; }
+  const s = dictando; if (!s) return;
+  s.parar();
+  await Promise.race([s.terminado, new Promise((ok) => setTimeout(ok, 2500))]);
+  s.escribe = false; if (dictando === s) s.abortar();
 }
 // Dictado del TECLADO del celular (el micrófono del teclado): al soltar el campo termina de escribir; se espera a que el texto se quede quieto
 async function textoQuieto(ta) {
