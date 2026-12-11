@@ -375,11 +375,25 @@ async function preguntar(texto) {
 
 // Cerebro REAL de texto: la función del servidor llama a la IA; cuando la IA pide consultas, las corre este equipo y se las devuelve.
 // `conversacion` va en el formato de la API de mensajes (la arma y la guarda solo este equipo, mientras la app está abierta).
-let conversacion = [];
+// La llamada lleva su PROPIA conversación: sus instrucciones son otras (respuestas habladas) y la API no acepta mezclar en una misma
+// conversación respuestas pensadas con instrucciones distintas (11-dic: tras una llamada, el chat escrito fallaba con 400).
+let conversacion = [], conversacionLlamada = [];
 async function cerebroReal(texto, enLlamada = false) {
+  const conv = enLlamada ? conversacionLlamada : conversacion;
+  const antes = conv.length;
+  try { return await cerebroRealVueltas(conv, texto, enLlamada); }
+  catch (e) { conv.length = antes; throw e; } // sin respuesta: se quita el turno a medias, para que el siguiente mensaje no herede el error
+}
+// Las últimas 24 entradas, empezando SIEMPRE en una pregunta escrita (nunca en un resultado de consulta suelto, que la API rechaza)
+function ventana(conv) {
+  let i = Math.max(0, conv.length - 24);
+  while (i < conv.length - 1 && !(conv[i].role === 'user' && typeof conv[i].content === 'string')) i++;
+  return conv.slice(i);
+}
+async function cerebroRealVueltas(conversacion, texto, enLlamada) {
   conversacion.push({ role: 'user', content: texto });
   for (let vuelta = 0; vuelta < 6; vuelta++) {
-    const r = await E.db.funcion('asistente', { accion: 'chat', colegio_id: E.colegio.id, nombre: nombreIA(), llamarme: miNombre(), rol: E.rol, mensajes: conversacion.slice(-24), en_llamada: enLlamada });
+    const r = await E.db.funcion('asistente', { accion: 'chat', colegio_id: E.colegio.id, nombre: nombreIA(), llamarme: miNombre(), rol: E.rol, mensajes: ventana(conversacion), en_llamada: enLlamada });
     if (r?.error) throw new Error(r.error);
     conversacion.push({ role: 'assistant', content: r.contenido });
     const pedidas = (r.contenido || []).filter((b) => b.type === 'tool_use');
@@ -554,7 +568,7 @@ async function llamar() {
   try { llamada = real() ? await llamadaReal() : llamadaPorTurnos(cerebroDemo); }
   catch (e) {
     // Sin la llave de voz realista (solo está la de Claude): la llamada sigue con Claude pensando y la voz del dispositivo
-    if (real() && /llave de voz/.test(e.message || '') && llamada === null && $('#ia-llamada')) { llamada = llamadaPorTurnos((t) => cerebroReal(t, true)); return; }
+    if (real() && /llave de voz/.test(e.message || '') && llamada === null && $('#ia-llamada')) { conversacionLlamada = []; llamada = llamadaPorTurnos((t) => cerebroReal(t, true)); return; }
     estadoLlamada('error', 'No se pudo conectar'); subtitulo(nombreIA(), e.message || String(e)); setTimeout(colgar, 3500);
   }
 }
