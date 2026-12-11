@@ -419,7 +419,7 @@ async function cerebroRealVueltas(conversacion, texto, enLlamada) {
     const pedidas = (r.contenido || []).filter((b) => b.type === 'tool_use');
     if (!pedidas.length) return (r.contenido || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim() || '…';
     const resultados = [];
-    for (const t of pedidas) resultados.push({ type: 'tool_result', tool_use_id: t.id, content: JSON.stringify(await ejecutar(t.name, t.input)) });
+    for (const [t, res] of await Promise.all(pedidas.map(async (t) => [t, await ejecutar(t.name, t.input)]))) resultados.push({ type: 'tool_result', tool_use_id: t.id, content: JSON.stringify(res) }); // consultas a la vez, no una tras otra
     conversacion.push({ role: 'user', content: resultados });
   }
   return 'Me enredé consultando. ¿Me lo preguntas de otra forma?';
@@ -527,12 +527,12 @@ const muestras = {}; let sonando = null;
 async function oirVoz(voz, boton) {
   sonando?.pause(); window.speechSynthesis?.cancel();
   const texto = `${hola()}, esta es mi voz.`;
-  if (!real()) return hablarNavegador(texto);
+  if (!real() || sinVozReal()) return hablarNavegador(texto); // sin esperar a la red: el iPhone solo deja hablar si es dentro del toque
   const t = boton?.querySelector('span'); if (t) t.textContent = 'Cargando…';
   try {
     if (!muestras[voz]) {
       const r = await E.db.funcion('asistente', { accion: 'muestra', colegio_id: E.colegio.id, rol: E.rol, nombre: nombreIA() || 'tu asistente', llamarme: miNombre(), voz });
-      if (!r?.audio && /llave de voz/.test(r?.error || '')) { if (t) t.textContent = 'Escuchar'; return hablarNavegador(texto); } // solo Claude: voz del dispositivo
+      if (!r?.audio && /llave de voz/.test(r?.error || '')) { marcarSinVozReal(); if (t) t.textContent = 'Escuchar'; return hablarNavegador(texto); } // solo Claude: voz del dispositivo
       if (!r?.audio) throw new Error(r?.error || 'sin audio');
       const bin = Uint8Array.from(atob(r.audio), (c) => c.charCodeAt(0));
       muestras[voz] = URL.createObjectURL(new Blob([bin], { type: 'audio/mpeg' }));
@@ -543,7 +543,7 @@ async function oirVoz(voz, boton) {
     await sonando.play();
   } catch (e) {
     if (t) t.textContent = 'Escuchar';
-    if (/llave de voz/.test(e.message || '')) return hablarNavegador(texto); // solo Claude: la voz del dispositivo
+    if (/llave de voz/.test(e.message || '')) { marcarSinVozReal(); return hablarNavegador(texto); } // solo Claude: la voz del dispositivo
     const c = boton?.closest('form')?.querySelector('.ayuda'); if (c) c.textContent = 'No se pudo reproducir la voz ahora: ' + (e.message || e);
   }
 }
@@ -579,16 +579,37 @@ function estadoLlamada(estado, texto) {
 function subtitulo(quien, texto) { const s = $('#ia-llamada .ia-sub'); if (s) s.innerHTML = `<small>${esc(quien)}</small>${esc(texto)}`; }
 function pulso(n) { const e = $('#ia-llamada .ia-centro .ia-esfera'); if (e) { e.style.setProperty('--ia-nivel', n); clearTimeout(pulso.t); pulso.t = setTimeout(() => e.style.setProperty('--ia-nivel', 1), 140); } }
 
+// ¿El servidor no tiene la llave de voz realista? Se recuerda un día: así la llamada y «Escuchar» arrancan al instante con la voz
+// del dispositivo, sin una ida al servidor que además le quita al iPhone el permiso de hablar (solo habla si es dentro del toque).
+const sinVozReal = () => Date.now() - Number(localStorage.getItem('ia-sin-voz-real') || 0) < 864e5;
+const marcarSinVozReal = () => { try { localStorage.setItem('ia-sin-voz-real', String(Date.now())); } catch {} };
+// Llamada con Claude y la voz del dispositivo. Mientras saluda, este equipo ya consulta el resumen y la agenda de hoy y se los pasa
+// con la primera pregunta: así lo más común se responde en UNA vuelta al servidor y no en dos o tres.
+function llamadaConClaude() {
+  conversacionLlamada = [];
+  const datos = Promise.all([ejecutar('resumen', {}), ejecutar('agenda_de_hoy', {})]).catch(() => null);
+  let primera = true;
+  return llamadaPorTurnos(async (t) => {
+    let pregunta = t;
+    if (primera) {
+      primera = false;
+      const d = await datos;
+      if (d) pregunta = `(Datos de nodo de este momento; úsalos sin consultar si alcanzan. Resumen: ${JSON.stringify(d[0]).slice(0, 4000)}. Agenda de hoy: ${JSON.stringify(d[1]).slice(0, 4000)})\n\n${t}`;
+    }
+    return cerebroReal(pregunta, true);
+  });
+}
 async function llamar() {
   if (llamada) return;
+  try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {} // iPhone: deja la voz habilitada desde este toque
   cerrarPanel();
   $('#ia-orbe') && ($('#ia-orbe').hidden = true);
   pantallaLlamada();
   estadoLlamada('conectando');
-  try { llamada = real() ? await llamadaReal() : llamadaPorTurnos(cerebroDemo); }
+  try { llamada = !real() ? llamadaPorTurnos(cerebroDemo) : sinVozReal() ? llamadaConClaude() : await llamadaReal(); }
   catch (e) {
     // Sin la llave de voz realista (solo está la de Claude): la llamada sigue con Claude pensando y la voz del dispositivo
-    if (real() && /llave de voz/.test(e.message || '') && llamada === null && $('#ia-llamada')) { conversacionLlamada = []; llamada = llamadaPorTurnos((t) => cerebroReal(t, true)); return; }
+    if (real() && /llave de voz/.test(e.message || '') && llamada === null && $('#ia-llamada')) { marcarSinVozReal(); llamada = llamadaConClaude(); return; }
     estadoLlamada('error', 'No se pudo conectar'); subtitulo(nombreIA(), e.message || String(e)); setTimeout(colgar, 3500);
   }
 }
