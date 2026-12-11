@@ -376,10 +376,10 @@ async function preguntar(texto) {
 // Cerebro REAL de texto: la función del servidor llama a la IA; cuando la IA pide consultas, las corre este equipo y se las devuelve.
 // `conversacion` va en el formato de la API de mensajes (la arma y la guarda solo este equipo, mientras la app está abierta).
 let conversacion = [];
-async function cerebroReal(texto) {
+async function cerebroReal(texto, enLlamada = false) {
   conversacion.push({ role: 'user', content: texto });
   for (let vuelta = 0; vuelta < 6; vuelta++) {
-    const r = await E.db.funcion('asistente', { accion: 'chat', colegio_id: E.colegio.id, nombre: nombreIA(), llamarme: miNombre(), rol: E.rol, mensajes: conversacion.slice(-24) });
+    const r = await E.db.funcion('asistente', { accion: 'chat', colegio_id: E.colegio.id, nombre: nombreIA(), llamarme: miNombre(), rol: E.rol, mensajes: conversacion.slice(-24), en_llamada: enLlamada });
     if (r?.error) throw new Error(r.error);
     conversacion.push({ role: 'assistant', content: r.contenido });
     const pedidas = (r.contenido || []).filter((b) => b.type === 'tool_use');
@@ -498,6 +498,7 @@ async function oirVoz(voz, boton) {
   try {
     if (!muestras[voz]) {
       const r = await E.db.funcion('asistente', { accion: 'muestra', colegio_id: E.colegio.id, rol: E.rol, nombre: nombreIA() || 'tu asistente', llamarme: miNombre(), voz });
+      if (!r?.audio && /llave de voz/.test(r?.error || '')) { if (t) t.textContent = 'Escuchar'; return hablarNavegador(texto); } // solo Claude: voz del dispositivo
       if (!r?.audio) throw new Error(r?.error || 'sin audio');
       const bin = Uint8Array.from(atob(r.audio), (c) => c.charCodeAt(0));
       muestras[voz] = URL.createObjectURL(new Blob([bin], { type: 'audio/mpeg' }));
@@ -508,6 +509,7 @@ async function oirVoz(voz, boton) {
     await sonando.play();
   } catch (e) {
     if (t) t.textContent = 'Escuchar';
+    if (/llave de voz/.test(e.message || '')) return hablarNavegador(texto); // solo Claude: la voz del dispositivo
     const c = boton?.closest('form')?.querySelector('.ayuda'); if (c) c.textContent = 'No se pudo reproducir la voz ahora: ' + (e.message || e);
   }
 }
@@ -549,8 +551,12 @@ async function llamar() {
   $('#ia-orbe') && ($('#ia-orbe').hidden = true);
   pantallaLlamada();
   estadoLlamada('conectando');
-  try { llamada = real() ? await llamadaReal() : llamadaDemo(); }
-  catch (e) { estadoLlamada('error', 'No se pudo conectar'); subtitulo(nombreIA(), e.message || String(e)); setTimeout(colgar, 3500); }
+  try { llamada = real() ? await llamadaReal() : llamadaPorTurnos(cerebroDemo); }
+  catch (e) {
+    // Sin la llave de voz realista (solo está la de Claude): la llamada sigue con Claude pensando y la voz del dispositivo
+    if (real() && /llave de voz/.test(e.message || '') && llamada === null && $('#ia-llamada')) { llamada = llamadaPorTurnos((t) => cerebroReal(t, true)); return; }
+    estadoLlamada('error', 'No se pudo conectar'); subtitulo(nombreIA(), e.message || String(e)); setTimeout(colgar, 3500);
+  }
 }
 function colgar() {
   const l = llamada; llamada = null;
@@ -560,8 +566,8 @@ function colgar() {
   const o = $('#ia-orbe'); if (o) o.hidden = false;
 }
 
-// Llamada del MODO DEMO: dictado del navegador → cerebro demo → voz del navegador, por turnos.
-function llamadaDemo() {
+// Llamada POR TURNOS: dictado del dispositivo → cerebro (demo, o Claude si no hay voz realista) → voz del dispositivo.
+function llamadaPorTurnos(cerebro) {
   if (!Reconocer) { subtitulo(nombreIA(), 'Este navegador no deja dictar. Prueba con Chrome.'); estadoLlamada('error', 'Sin micrófono'); return { cerrar() {} }; }
   const l = { mudo: false, vivo: true, r: null };
   const escuchar = () => {
@@ -575,7 +581,7 @@ function llamadaDemo() {
       if (!dicho.trim()) return setTimeout(escuchar, 250);
       estadoLlamada('pensando');
       historial.push({ quien: 'yo', texto: dicho });
-      const resp = await cerebroDemo(dicho).catch((e) => 'No pude responder: ' + e.message);
+      const resp = await cerebro(dicho).catch((e) => 'No pude responder: ' + e.message);
       historial.push({ quien: 'ella', texto: resp });
       if (!l.vivo) return;
       estadoLlamada('hablando'); subtitulo(nombreIA(), resp);
