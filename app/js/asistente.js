@@ -36,6 +36,16 @@ function nombrePerfil() {
 }
 const miNombre = () => prefs().llamarme || nombrePerfil();
 const hola = () => (miNombre() ? `Hola, ${miNombre()}` : 'Hola');
+// Saludos VARIADOS (Fabio, 11-dic: «no realmente siempre escribes hola, ¿cómo estás?»): según la hora y al azar, siempre con su nombre.
+const alAzar = (xs) => xs[Math.floor(Math.random() * xs.length)];
+const horaBogota = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', hour: 'numeric', hour12: false }).format(new Date())) % 24;
+function saludo() {
+  const h = horaBogota(), n = miNombre(), a = n ? `, ${n}` : '';
+  const momento = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+  return alAzar([`${momento}${a}.`, `¡Hola${a}!`, `${momento}${a}, qué gusto verte.`, `¡Qué más${a}!`, `Hola${a}, aquí estoy.`,
+    h < 12 ? `¡Buen día${a}!` : h < 19 ? `${momento}${a}, ¿cómo va la tarde?` : `${momento}${a}, ¿cómo te fue hoy?`]);
+}
+const ofrecer = () => alAzar(['¿En qué te ayudo?', '¿Qué quieres revisar?', '¿Qué necesitas?', 'Dime qué necesitas.', '¿Por dónde empezamos?']);
 const inicial = () => (nombreIA() || '✦').trim().slice(0, 1).toUpperCase();
 
 // ---------------------------------------------------------------- Estilos
@@ -200,15 +210,13 @@ function saludoDelDia(f) {
   const hoy = new Date().toISOString().slice(0, 10);
   const p = prefs();
   if (p.saludo === hoy) return;
-  const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', hour: 'numeric', hour12: false }).format(new Date()));
-  const momento = h < 12 ? 'buenos días' : h < 19 ? 'buenas tardes' : 'buenas noches';
-  const partes = [f.mensajes && `${f.mensajes} ${f.mensajes === 1 ? 'mensaje sin leer' : 'mensajes sin leer'}`, f.pqrs && `${f.pqrs} PQRS pendiente${f.pqrs === 1 ? '' : 's'}`,
+      const partes = [f.mensajes && `${f.mensajes} ${f.mensajes === 1 ? 'mensaje sin leer' : 'mensajes sin leer'}`, f.pqrs && `${f.pqrs} PQRS pendiente${f.pqrs === 1 ? '' : 's'}`,
     f.circulares && `${f.circulares} circular${f.circulares === 1 ? '' : 'es'} sin leer`].filter(Boolean);
-  const quien = nombreIA() ? `Soy ${nombreIA()}. ` : 'Soy tu asistente de nodo. ';
+  const quien = nombreIA() ? '' : 'Soy tu asistente de nodo. ';
   setTimeout(() => {
     if (!montadoPara) return;
     guardarPrefs({ saludo: hoy });
-    avisar(`${hola()}, ${momento}. ¿Cómo estás? ${quien}${partes.length ? 'Tienes ' + partes.join(', ').replace(/, ([^,]*)$/, ' y $1') + '.' : 'No tienes nada pendiente por ahora.'} ¿Te cuento qué hay hoy?`,
+    avisar(`${saludo()} ${quien}${partes.length ? 'Tienes ' + partes.join(', ').replace(/, ([^,]*)$/, ' y $1') + '.' : 'No tienes nada pendiente por ahora.'} ¿Te cuento qué hay hoy?`,
       [['Cuéntame', () => preguntar('¿Qué tengo hoy?')], [nombreIA() ? 'Luego' : 'Ponerle nombre', nombreIA() ? null : () => abrirPanel()]], partes.length ? 1 : 0);
   }, 1500);
 }
@@ -260,7 +268,11 @@ function abrirPanel(conPregunta) {
       ${dictadoPosible() ? `<button type="button" class="btn-icono ia-dictar" aria-label="Dictar" title="Dictar">${SVG.mic}</button>` : ''}
       <button class="btn-icono ia-enviar" aria-label="Enviar" title="Enviar">${SVG.enviar}</button></form>`;
   const chat = p.querySelector('.ia-chat'), ta = p.querySelector('textarea');
-  if (!historial.length) historial.push({ quien: 'ella', texto: `${hola()}, ¿cómo estás? Soy ${nombreIA()}. ¿En qué te puedo ayudar? Puedo leerte tus mensajes, contarte qué tienes hoy, tus PQRS, circulares y eventos. Solo leo y te aviso: no envío ni cambio nada.` });
+  if (!historial.length) {
+    const yaSeConocen = prefs().presentada; // la presentación larga (qué sabe hacer) solo la primera vez
+    historial.push({ quien: 'ella', texto: yaSeConocen ? `${saludo()} ${ofrecer()}` : `${saludo()} Soy ${nombreIA()}. Puedo leerte tus mensajes, contarte qué tienes hoy, tus PQRS, circulares y eventos. Solo leo y te aviso: no envío ni cambio nada. ${ofrecer()}` });
+    if (!yaSeConocen) guardarPrefs({ presentada: 1 });
+  }
   chat.innerHTML = historial.map(burbuja).join('');
   chat.scrollTop = chat.scrollHeight;
   p.querySelector('[data-cerrar]').onclick = cerrarPanel;
@@ -271,7 +283,16 @@ function abrirPanel(conPregunta) {
   let porToque = 0;
   sug.addEventListener('pointerup', (e) => { const b = e.target.closest('button'); if (!b || e.pointerType === 'mouse') return; porToque = Date.now(); ta.blur(); preguntar(b.textContent); });
   sug.onclick = (e) => { if (Date.now() - porToque < 1000) return; const b = e.target.closest('button'); if (b) preguntar(b.textContent); };
-  p.querySelector('form').onsubmit = (e) => { e.preventDefault(); const t = ta.value.trim(); if (t) { ta.value = ''; ta.style.height = ''; preguntar(t); } };
+  let enviando = false;
+  p.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    if (enviando) return; enviando = true;
+    try {
+      if (dictando) await terminarDictado(); // primero el texto completo del dictado
+      else if (matchMedia('(pointer: coarse)').matches && document.activeElement === ta) { ta.blur(); await textoQuieto(ta); }
+      const t = ta.value.trim(); if (t) { ta.value = ''; ta.style.height = ''; preguntar(t); }
+    } finally { enviando = false; }
+  };
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); p.querySelector('form').requestSubmit(); } });
   ta.addEventListener('input', () => { ta.style.height = ''; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; });
   p.querySelector('.ia-dictar')?.addEventListener('click', (e) => dictar(e.currentTarget, ta));
@@ -292,7 +313,7 @@ function abrirPanel(conPregunta) {
   }
   if (conPregunta) preguntar(conPregunta); else if (!matchMedia('(pointer: coarse)').matches) ta.focus(); // en el celular no se abre el teclado solo: tapaba las sugerencias
 }
-function cerrarPanel() { $('#ia-panel')?.ajusteTeclado?.(); $('#ia-panel')?.remove(); const o = $('#ia-orbe'); if (o) { o.hidden = false; o.focus(); } }
+function cerrarPanel() { if (dictando) { try { dictando.abort(); } catch {} dictando = null; } $('#ia-panel')?.ajusteTeclado?.(); $('#ia-panel')?.remove(); const o = $('#ia-orbe'); if (o) { o.hidden = false; o.focus(); } }
 // La IA a veces responde con **negrita**: se muestra como negrita (el texto ya va escapado, así que no entra HTML ajeno)
 const conFormato = (t) => esc(t).replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|\n)#{1,4} +/g, '$1');
 const burbuja = (m) => `<div class="ia-msg ${m.quien}">${m.quien === 'ella' ? conFormato(m.texto) : esc(m.texto)}</div>`;
@@ -455,7 +476,7 @@ async function cerebroDemo(texto) {
     if (p.length) partes.push('Pendientes: ' + p.join(', ') + '.');
     return partes.join('\n\n');
   }
-  if (/hola|buen|hey|que tal/.test(t)) return `¡${hola()}! ¿Cómo estás? ¿Te cuento qué tienes hoy o te leo tus mensajes?`;
+  if (/hola|buen|hey|que tal/.test(t)) return `${saludo()} ¿Te cuento qué tienes hoy o te leo tus mensajes?`;
   return 'En el modo demo entiendo preguntas como: «¿Qué tengo hoy?», «Léeme mis mensajes nuevos», «¿Qué PQRS tengo?», «¿Qué dice la circular nueva?», «¿Qué eventos vienen?» o «Abre el calendario». Con la IA real podrás preguntarme como quieras.';
 }
 
@@ -463,15 +484,30 @@ async function cerebroDemo(texto) {
 const Reconocer = window.SpeechRecognition || window.webkitSpeechRecognition;
 const dictadoPosible = () => !!Reconocer;
 let dictando = null;
+// Dictado (Fabio, 11-dic: «cuando yo termino de hablar y enviar, tiene que terminar de hacer el completado del texto para ahí sí
+// enviarlo»). Ya NO se envía solo en una pausa (cortaba la frase): escucha hasta que la persona toca Enviar (o el micrófono otra vez),
+// y al Enviar se espera a que el dictado entregue el texto FINAL antes de mandarlo.
 function dictar(boton, ta) {
-  if (dictando) { dictando.stop(); return; }
+  if (dictando) { try { dictando.stop(); } catch {} return; }
   const r = new Reconocer();
-  r.lang = 'es-CO'; r.interimResults = true; r.continuous = false;
-  const base = ta.value ? ta.value + ' ' : '';
-  r.onresult = (e) => { ta.value = base + [...e.results].map((x) => x[0].transcript).join(''); ta.dispatchEvent(new Event('input')); };
-  r.onend = () => { dictando = null; boton.classList.remove('activo'); if (ta.value.trim()) ta.form.requestSubmit(); };
-  r.onerror = () => { dictando = null; boton.classList.remove('activo'); };
-  dictando = r; boton.classList.add('activo'); r.start();
+  r.lang = 'es-CO'; r.interimResults = true; r.continuous = true;
+  const base = ta.value.trim() ? ta.value.trim() + ' ' : '';
+  let listo; r.terminado = new Promise((ok) => (listo = ok));
+  r.onresult = (e) => { ta.value = base + [...e.results].map((x) => x[0].transcript).join('').trim(); ta.dispatchEvent(new Event('input')); };
+  r.onend = r.onerror = () => { if (dictando === r) dictando = null; boton.classList.remove('activo'); listo(); };
+  dictando = r; boton.classList.add('activo');
+  try { r.start(); } catch { r.onend(); }
+}
+async function terminarDictado() {
+  const r = dictando; if (!r) return;
+  try { r.stop(); } catch {}
+  await Promise.race([r.terminado, new Promise((ok) => setTimeout(ok, 2500))]);
+  r.onresult = null; if (dictando === r) { try { r.abort(); } catch {} dictando = null; }
+}
+// Dictado del TECLADO del celular (el micrófono del teclado): al soltar el campo termina de escribir; se espera a que el texto se quede quieto
+async function textoQuieto(ta) {
+  let antes = ta.value, quieto = 0;
+  for (let t = 0; t < 1500 && quieto < 300; t += 100) { await new Promise((ok) => setTimeout(ok, 100)); quieto = ta.value === antes ? quieto + 100 : 0; antes = ta.value; }
 }
 function vozNavegador() {
   const vs = speechSynthesis.getVoices().filter((v) => /^es/i.test(v.lang));
