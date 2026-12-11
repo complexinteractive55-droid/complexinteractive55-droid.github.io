@@ -70,12 +70,13 @@ function estilos() {
   .ia-panel { position: fixed; z-index: 62; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); width: min(420px, calc(100vw - 36px));
     height: min(640px, calc(100dvh - 36px)); display: flex; flex-direction: column; background: var(--superficie); color: var(--texto); border: 1px solid var(--borde);
     border-radius: 22px; box-shadow: 0 24px 70px rgba(15, 15, 50, .35); overflow: hidden; animation: ia-entra .3s ease; }
+  @media (max-width: 420px) { .ia-llamar span { display: none; } .ia-llamar { padding-inline: 14px; } } /* celular: el botón de llamar solo con el teléfono, para que quepa el nombre */
   @media (max-width: 560px) { .ia-panel { inset: 0; width: auto; height: 100dvh; border-radius: 0; border: 0; } }
   .ia-cab { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--borde);
     background: linear-gradient(135deg, color-mix(in srgb, #6d5dfc 14%, var(--superficie)), color-mix(in srgb, #48e3c2 10%, var(--superficie))); }
   .ia-cab .ia-mini { position: relative; width: 40px; height: 40px; flex: none; }
   .ia-cab .ia-mini .ia-inicial { font-size: 17px; }
-  .ia-cab .crece { flex: 1; min-width: 0; } .ia-cab b { display: block; font-size: 17px; } .ia-cab small { color: var(--texto-2); }
+  .ia-cab .crece { flex: 1; min-width: 0; } .ia-cab b { display: block; font-size: 17px; } .ia-cab small { display: block; color: var(--texto-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ia-cab .btn-icono { min-width: 44px; min-height: 44px; }
   .ia-llamar { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 0; cursor: pointer; font-weight: 700;
     color: #fff; background: linear-gradient(135deg, #6d5dfc, #3fb5ff); box-shadow: 0 4px 14px rgba(80, 90, 250, .35); }
@@ -279,7 +280,7 @@ function abrirPanel(conPregunta) {
   }
   p.innerHTML = `
     <header class="ia-cab"><span class="ia-mini">${esfera()}</span><span class="crece"><b>${esc(nombreIA())}</b><small>${real() ? 'Tu asistente de nodo' : 'Modo demo'}</small></span>
-      <button class="ia-llamar" data-llamar title="Llamar a ${esc(nombreIA())}">${SVG.tel}<span>Llamar</span></button>
+      <button class="ia-llamar" data-llamar title="Llamar a ${esc(nombreIA())}" aria-label="Llamar a ${esc(nombreIA())}">${SVG.tel}<span>Llamar</span></button>
       <button class="btn-icono" data-config aria-label="Ajustes de la asistente" title="Ajustes">${SVG.tuerca}</button>
       <button class="btn-icono" data-cerrar aria-label="Cerrar" title="Cerrar">${SVG.x}</button></header>
     <div class="ia-chat" aria-live="polite"></div>
@@ -294,15 +295,34 @@ function abrirPanel(conPregunta) {
   p.querySelector('[data-cerrar]').onclick = cerrarPanel;
   p.querySelector('[data-config]').onclick = () => configurar();
   p.querySelector('[data-llamar]').onclick = llamar;
-  p.querySelector('.ia-sugeridas').onclick = (e) => { const b = e.target.closest('button'); if (b) preguntar(b.textContent); };
+  // Sugerencias: en el celular se responden al SOLTAR el dedo. En iPhone, si el teclado estaba abierto, el primer toque solo cierra el
+  // teclado y el «click» nunca llega (11-dic, video de Fabio: tocó «Léeme mis mensajes nuevos» y no pasó nada en 6 minutos).
+  const sug = p.querySelector('.ia-sugeridas');
+  let porToque = 0;
+  sug.addEventListener('pointerup', (e) => { const b = e.target.closest('button'); if (!b || e.pointerType === 'mouse') return; porToque = Date.now(); ta.blur(); preguntar(b.textContent); });
+  sug.onclick = (e) => { if (Date.now() - porToque < 1000) return; const b = e.target.closest('button'); if (b) preguntar(b.textContent); };
   p.querySelector('form').onsubmit = (e) => { e.preventDefault(); const t = ta.value.trim(); if (t) { ta.value = ''; ta.style.height = ''; preguntar(t); } };
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); p.querySelector('form').requestSubmit(); } });
   ta.addEventListener('input', () => { ta.style.height = ''; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; });
   p.querySelector('.ia-dictar')?.addEventListener('click', (e) => dictar(e.currentTarget, ta));
   p.onkeydown = (e) => { if (e.key === 'Escape') cerrarPanel(); };
-  if (conPregunta) preguntar(conPregunta); else ta.focus();
+  // iPhone: el teclado NO achica la pantalla, tapa la parte de abajo (la caja de escribir quedaba oculta y el encabezado se iba
+  // hacia arriba). En el celular el panel se ajusta al área que de verdad se ve (visualViewport).
+  const vv = window.visualViewport;
+  if (vv && !p.ajusteTeclado) {
+    const ajustar = () => {
+      if (!document.body.contains(p)) return;
+      if (innerWidth > 560) { p.style.top = p.style.height = p.style.bottom = ''; return; }
+      p.style.top = Math.max(0, vv.offsetTop) + 'px'; p.style.bottom = 'auto'; p.style.height = vv.height + 'px';
+      const c = p.querySelector('.ia-chat'); if (c) c.scrollTop = c.scrollHeight;
+    };
+    vv.addEventListener('resize', ajustar); vv.addEventListener('scroll', ajustar);
+    p.ajusteTeclado = () => { vv.removeEventListener('resize', ajustar); vv.removeEventListener('scroll', ajustar); };
+    ajustar();
+  }
+  if (conPregunta) preguntar(conPregunta); else if (!matchMedia('(pointer: coarse)').matches) ta.focus(); // en el celular no se abre el teclado solo: tapaba las sugerencias
 }
-function cerrarPanel() { $('#ia-panel')?.remove(); const o = $('#ia-orbe'); if (o) { o.hidden = false; o.focus(); } }
+function cerrarPanel() { $('#ia-panel')?.ajusteTeclado?.(); $('#ia-panel')?.remove(); const o = $('#ia-orbe'); if (o) { o.hidden = false; o.focus(); } }
 // La IA a veces responde con **negrita**: se muestra como negrita (el texto ya va escapado, así que no entra HTML ajeno)
 const conFormato = (t) => esc(t).replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|\n)#{1,4} +/g, '$1');
 const burbuja = (m) => `<div class="ia-msg ${m.quien}">${m.quien === 'ella' ? conFormato(m.texto) : esc(m.texto)}</div>`;
@@ -362,7 +382,7 @@ async function preguntar(texto) {
   chat.insertAdjacentHTML('beforeend', burbuja({ quien: 'yo', texto }) + '<div class="ia-msg ella pensando" aria-label="Pensando"><i></i><i></i><i></i></div>');
   chat.scrollTop = chat.scrollHeight;
   let resp;
-  try { resp = await (real() ? cerebroReal(texto) : cerebroDemo(texto)); }
+  try { resp = await Promise.race([real() ? cerebroReal(texto) : cerebroDemo(texto), new Promise((_, no) => setTimeout(() => no(new Error('tardé demasiado. Pregúntame otra vez.')), 60000))]); } // nunca queda «ocupada» para siempre
   catch (e) { resp = 'Uy, no pude responder: ' + (e.message || e); }
   ocupado = false;
   const c = $('#ia-panel .ia-chat');
