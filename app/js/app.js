@@ -531,6 +531,7 @@ function pintarArmazon(patron) {
     </div>`;
   pintarContadores();
   ponerFotos($('#app'));
+  import('./asistente.js').then((m) => m.actualizar()).catch(() => {}); // la asistente de IA (10-dic-2026): solo adultos
 }
 
 // SER · Psicología en el menú (Fabio, 16-nov-2026): en su lugar de Comunicación, del mismo
@@ -1041,6 +1042,7 @@ async function salir() {
   (await pant.album().catch(() => null))?.olvidar?.();
   (await pant.salas().catch(() => null))?.olvidar?.();
   (await pant.ser().catch(() => null))?.olvidar?.(); E.ser = null;
+  (await import('./asistente.js').catch(() => null))?.apagar?.(); // la asistente se va con la sesión (su conversación no queda)
   dejarDeEscuchar?.();
   dejarDeEscuchar = null;
   dejarNotas?.(); dejarNotas = null; notasDe = null;
