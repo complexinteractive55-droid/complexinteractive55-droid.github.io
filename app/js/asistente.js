@@ -5,13 +5,12 @@
 //
 // Piezas:
 //   · el orbe flotante (abajo a la derecha) con el nombre que la persona le puso; de él salen los avisos («Te escribió…»);
-//   · el panel de chat (escribir, o dictar con el micrófono);
-//   · la llamada a pantalla completa (hablar con ella; el orbe se mueve con la voz).
+//   · el panel de chat (escribir, o dictar con el micrófono). La LLAMADA se quitó el 11-dic por decisión de Fabio («quitemos esa
+//     implementación de llamada, solamente que se quede el audio»): queda el dictado y la voz de muestra.
 // Cerebros:
 //   · modo demo: uno LOCAL sin IA (reglas) y la voz del navegador, para ver la experiencia sin costo;
 //   · modo real: la función `asistente` de Supabase. Texto = Claude Haiku 5.5 con las consultas de asistente_herramientas.js
-//     (las corre ESTE equipo con la sesión de la persona); voz = sesión de voz en tiempo real (WebRTC) cuya llave temporal entrega la
-//     función. Las llaves de los proveedores nunca llegan al navegador.
+//     (las corre ESTE equipo con la sesión de la persona). Las llaves de los proveedores nunca llegan al navegador.
 import { E } from './estado.js';
 import { esc, $ } from './ui.js';
 import { enIngles } from './i18n.js';
@@ -70,7 +69,6 @@ function estilos() {
   .ia-panel { position: fixed; z-index: 62; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); width: min(420px, calc(100vw - 36px));
     height: min(640px, calc(100dvh - 36px)); display: flex; flex-direction: column; background: var(--superficie); color: var(--texto); border: 1px solid var(--borde);
     border-radius: 22px; box-shadow: 0 24px 70px rgba(15, 15, 50, .35); overflow: hidden; animation: ia-entra .3s ease; }
-  @media (max-width: 420px) { .ia-llamar span { display: none; } .ia-llamar { padding-inline: 14px; } } /* celular: el botón de llamar solo con el teléfono, para que quepa el nombre */
   @media (max-width: 560px) { .ia-panel { inset: 0; width: auto; height: 100dvh; border-radius: 0; border: 0; } }
   .ia-cab { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--borde);
     background: linear-gradient(135deg, color-mix(in srgb, #6d5dfc 14%, var(--superficie)), color-mix(in srgb, #48e3c2 10%, var(--superficie))); }
@@ -78,9 +76,6 @@ function estilos() {
   .ia-cab .ia-mini .ia-inicial { font-size: 17px; }
   .ia-cab .crece { flex: 1; min-width: 0; } .ia-cab b { display: block; font-size: 17px; } .ia-cab small { display: block; color: var(--texto-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ia-cab .btn-icono { min-width: 44px; min-height: 44px; }
-  .ia-llamar { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 0; cursor: pointer; font-weight: 700;
-    color: #fff; background: linear-gradient(135deg, #6d5dfc, #3fb5ff); box-shadow: 0 4px 14px rgba(80, 90, 250, .35); }
-  .ia-llamar svg { width: 18px; height: 18px; }
   .ia-chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; scroll-behavior: smooth; }
   .ia-msg { max-width: 86%; padding: 10px 14px; border-radius: 18px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; animation: ia-entra .25s ease; }
   .ia-msg.yo { align-self: flex-end; background: var(--primario); color: var(--primario-texto); border-bottom-right-radius: 6px; }
@@ -105,27 +100,8 @@ function estilos() {
   .ia-config label { display: grid; gap: 6px; font-weight: 600; } .ia-voz { display: flex; gap: 8px; } .ia-voz select { flex: 1; min-width: 0; } .ia-oir { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } .ia-oir svg { width: 18px; height: 18px; } .ia-config input[type=text], .ia-config select { min-height: 44px; }
   .ia-config .ia-check { display: flex; gap: 10px; align-items: center; font-weight: 500; }
   .ia-config .ia-check input { width: 22px; height: 22px; }
-  .ia-llamada { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 18px;
-    padding: max(28px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom)); color: #fff;
-    background: radial-gradient(120% 80% at 50% 30%, #1b1f4a 0%, #0b0d22 60%, #05060f 100%); animation: ia-aparece .35s ease; }
   @keyframes ia-aparece { from { opacity: 0; } }
-  .ia-llamada .ia-arriba { text-align: center; } .ia-llamada .ia-arriba b { display: block; font-size: 26px; letter-spacing: .3px; }
-  .ia-llamada .ia-arriba small { color: #aab3d6; font-size: 15px; }
-  .ia-llamada .ia-centro { position: relative; width: min(62vw, 280px); aspect-ratio: 1; }
-  .ia-llamada .ia-centro .ia-inicial { display: none; }
-  .ia-llamada .ia-centro .ia-esfera { transform: scale(var(--ia-nivel, 1)); transition: transform .08s linear; box-shadow: 0 0 80px 10px rgba(110, 120, 255, .45); }
-  .ia-llamada .ia-halo { position: absolute; inset: -14%; border-radius: 50%; background: radial-gradient(circle, rgba(120, 140, 255, .28), transparent 65%); animation: ia-respira 3.2s ease-in-out infinite; }
-  .ia-llamada[data-estado=escuchando] .ia-halo { animation-duration: 1.6s; }
-  .ia-llamada[data-estado=pensando] .ia-esfera { animation: ia-gira 1.2s linear infinite; }
   @keyframes ia-respira { 50% { transform: scale(1.12); opacity: .6; } }
-  .ia-llamada .ia-sub { min-height: 4.5em; max-width: 560px; text-align: center; font-size: 18px; line-height: 1.45; color: #e6e9ff; }
-  .ia-llamada .ia-sub small { display: block; color: #aab3d6; font-size: 14px; margin-bottom: 6px; }
-  .ia-llamada .ia-botones { display: flex; gap: 28px; }
-  .ia-llamada .ia-redondo { width: 68px; height: 68px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; color: #fff; background: #ffffff22; backdrop-filter: blur(6px); }
-  .ia-llamada .ia-redondo svg { width: 28px; height: 28px; }
-  .ia-llamada .ia-redondo.colgar { background: #ff3b5c; } .ia-llamada .ia-redondo.mudo { background: #fff; color: #111; }
-  .ia-llamada .ia-redondo:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
-  .ia-llamada .ia-etiqueta { display: block; text-align: center; font-size: 13px; color: #aab3d6; margin-top: 6px; }
   @media (prefers-reduced-motion: reduce) { .ia-esfera, .ia-halo, .ia-burbuja, .ia-panel, .ia-msg { animation: none !important; } }
   html.menu-bloqueo .ia-orbe, html.menu-bloqueo .ia-burbuja { display: none; }
   html.ia-escribiendo .ia-orbe, html.ia-escribiendo .ia-burbuja { display: none; }
@@ -135,10 +111,7 @@ function estilos() {
 }
 const SVG = {
   altavoz: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
-  tel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>',
-  colgar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 15.5c2.6-2.2 5.6-3.3 9-3.3s6.4 1.1 9 3.3l-2.2 2.6-3.6-1.4v-2.6a11 11 0 0 0-6.4 0v2.6l-3.6 1.4z"/></svg>',
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
-  micNo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 9.3V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.6 2.5M5 11a7 7 0 0 0 11.3 5.5M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/></svg>',
   enviar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   tuerca: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
@@ -164,7 +137,6 @@ export function actualizar() {
   vigilante = setInterval(() => { if (document.visibilityState === 'visible') revisar('reloj'); }, 60000);
 }
 export function apagar() {
-  colgar();
   clearInterval(vigilante); vigilante = null;
   clearTimeout(avisar.espera);
   $('#ia-orbe')?.remove(); $('#ia-burbuja')?.remove(); $('#ia-panel')?.remove();
@@ -189,7 +161,7 @@ const activo = () => { ultimaActividad = Date.now(); };
   const g = $('#ia-burbuja');
   if (g && ev !== 'keydown' && !g.contains(e.target) && !e.target.closest?.('#ia-orbe')) g.remove();
 }, { capture: true, passive: true }));
-const esCampo = (el) => el && !el.closest?.('#ia-panel, #ia-llamada') && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+const esCampo = (el) => el && !el.closest?.('#ia-panel') && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
 document.addEventListener('focusin', (e) => { if (esCampo(e.target)) { document.documentElement.classList.add('ia-escribiendo'); $('#ia-burbuja')?.remove(); } });
 document.addEventListener('focusout', () => setTimeout(() => { if (!esCampo(document.activeElement)) document.documentElement.classList.remove('ia-escribiendo'); }, 150));
 ['complex:mensajes', 'complex:datos-nuevos', 'complex:pqrs'].forEach((ev) => window.addEventListener(ev, () => { if (montadoPara) setTimeout(() => revisar('evento'), 800); }));
@@ -242,7 +214,7 @@ function saludoDelDia(f) {
 }
 function avisar(texto, acciones = [], cuenta = 1, yaContado = false) {
   $('#ia-burbuja')?.remove();
-  if ($('#ia-panel') || $('#ia-llamada')) { if ($('#ia-panel')) nota(texto); return; }
+  if ($('#ia-panel')) { if ($('#ia-panel')) nota(texto); return; }
   if (!yaContado) { pendientesAviso += cuenta; pintarOrbe(); }
   // El globo sale cuando la persona lleva 4 s sin tocar ni escribir (el contador del orbe ya avisa al instante)
   const quieto = Date.now() - ultimaActividad;
@@ -280,7 +252,6 @@ function abrirPanel(conPregunta) {
   }
   p.innerHTML = `
     <header class="ia-cab"><span class="ia-mini">${esfera()}</span><span class="crece"><b>${esc(nombreIA())}</b><small>${real() ? 'Tu asistente de nodo' : 'Modo demo'}</small></span>
-      <button class="ia-llamar" data-llamar title="Llamar a ${esc(nombreIA())}" aria-label="Llamar a ${esc(nombreIA())}">${SVG.tel}<span>Llamar</span></button>
       <button class="btn-icono" data-config aria-label="Ajustes de la asistente" title="Ajustes">${SVG.tuerca}</button>
       <button class="btn-icono" data-cerrar aria-label="Cerrar" title="Cerrar">${SVG.x}</button></header>
     <div class="ia-chat" aria-live="polite"></div>
@@ -294,7 +265,6 @@ function abrirPanel(conPregunta) {
   chat.scrollTop = chat.scrollHeight;
   p.querySelector('[data-cerrar]').onclick = cerrarPanel;
   p.querySelector('[data-config]').onclick = () => configurar();
-  p.querySelector('[data-llamar]').onclick = llamar;
   // Sugerencias: en el celular se responden al SOLTAR el dedo. En iPhone, si el teclado estaba abierto, el primer toque solo cierra el
   // teclado y el «click» nunca llega (11-dic, video de Fabio: tocó «Léeme mis mensajes nuevos» y no pasó nada en 6 minutos).
   const sug = p.querySelector('.ia-sugeridas');
@@ -343,7 +313,7 @@ function configurar(luego) {
     <form class="ia-config">
       <span class="ia-grande">${esfera()}</span>
       <h2>${nuevo ? '¿Cómo quieres llamarla?' : 'Su nombre y su voz'}</h2>
-      <p class="ayuda">Te avisa de tus mensajes, circulares y PQRS, te cuenta qué tienes hoy y puedes llamarla para hablar con ella. Solo lee y avisa: nunca envía, cambia ni borra nada.</p>
+      <p class="ayuda">Te avisa de tus mensajes, circulares y PQRS, te cuenta qué tienes hoy y puedes dictarle con el micrófono. Solo lee y avisa: nunca envía, cambia ni borra nada.</p>
       <label>Nombre<input type="text" name="nombre" maxlength="20" required autocomplete="off" placeholder="Ej.: Luna, Nova, Sofi…" value="${esc(pr.nombre || '')}"></label>
       <label>¿Cómo te llamo?<input type="text" name="llamarme" maxlength="30" autocomplete="off" placeholder="Tu nombre" value="${esc(pr.llamarme || nombrePerfil())}"></label>
       <label>Voz<span class="ia-voz"><select name="voz">${VOCES.map(([v, t]) => `<option value="${v}" ${(pr.voz || 'marin') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
@@ -395,14 +365,11 @@ async function preguntar(texto) {
 
 // Cerebro REAL de texto: la función del servidor llama a la IA; cuando la IA pide consultas, las corre este equipo y se las devuelve.
 // `conversacion` va en el formato de la API de mensajes (la arma y la guarda solo este equipo, mientras la app está abierta).
-// La llamada lleva su PROPIA conversación: sus instrucciones son otras (respuestas habladas) y la API no acepta mezclar en una misma
-// conversación respuestas pensadas con instrucciones distintas (11-dic: tras una llamada, el chat escrito fallaba con 400).
-let conversacion = [], conversacionLlamada = [];
-async function cerebroReal(texto, enLlamada = false) {
-  const conv = enLlamada ? conversacionLlamada : conversacion;
-  const antes = conv.length;
-  try { return await cerebroRealVueltas(conv, texto, enLlamada); }
-  catch (e) { conv.length = antes; throw e; } // sin respuesta: se quita el turno a medias, para que el siguiente mensaje no herede el error
+let conversacion = [];
+async function cerebroReal(texto) {
+  const antes = conversacion.length;
+  try { return await cerebroRealVueltas(conversacion, texto); }
+  catch (e) { conversacion.length = antes; throw e; } // sin respuesta: se quita el turno a medias, para que el siguiente mensaje no herede el error
 }
 // Las últimas 24 entradas, empezando SIEMPRE en una pregunta escrita (nunca en un resultado de consulta suelto, que la API rechaza)
 function ventana(conv) {
@@ -410,10 +377,10 @@ function ventana(conv) {
   while (i < conv.length - 1 && !(conv[i].role === 'user' && typeof conv[i].content === 'string')) i++;
   return conv.slice(i);
 }
-async function cerebroRealVueltas(conversacion, texto, enLlamada) {
+async function cerebroRealVueltas(conversacion, texto) {
   conversacion.push({ role: 'user', content: texto });
   for (let vuelta = 0; vuelta < 6; vuelta++) {
-    const r = await E.db.funcion('asistente', { accion: 'chat', colegio_id: E.colegio.id, nombre: nombreIA(), llamarme: miNombre(), rol: E.rol, mensajes: ventana(conversacion), en_llamada: enLlamada });
+    const r = await E.db.funcion('asistente', { accion: 'chat', colegio_id: E.colegio.id, nombre: nombreIA(), llamarme: miNombre(), rol: E.rol, mensajes: ventana(conversacion) });
     if (r?.error) throw new Error(r.error);
     conversacion.push({ role: 'assistant', content: r.contenido });
     const pedidas = (r.contenido || []).filter((b) => b.type === 'tool_use');
@@ -517,11 +484,10 @@ function hablarNavegador(texto, alTerminar) {
   const v = vozNavegador(); if (v) u.voice = v;
   u.lang = v?.lang || 'es-CO'; u.rate = 1.03;
   u.onend = () => alTerminar?.(); u.onerror = () => alTerminar?.();
-  u.onboundary = () => pulso(1.12);
   speechSynthesis.speak(u);
 }
 
-// Muestra de la voz elegida en los ajustes: «Hola, Fabio, esta es mi voz». Con IA real la dice la MISMA voz de las llamadas
+// Muestra de la voz elegida en los ajustes: «Hola, Fabio, esta es mi voz». Con IA real la genera el servidor si tiene voz realista; si no, la voz del dispositivo
 // (la función la genera; el texto lo arma el servidor, no se puede pedir otro). En demo, la voz del navegador.
 const muestras = {}; let sonando = null;
 async function oirVoz(voz, boton) {
@@ -548,169 +514,10 @@ async function oirVoz(voz, boton) {
   }
 }
 
-// ---------------------------------------------------------------- Llamada
-let llamada = null; // { cerrar(), mudo, ... }
-function pantallaLlamada() {
-  const d = document.createElement('div');
-  d.className = 'ia-llamada'; d.id = 'ia-llamada'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', `Llamada con ${nombreIA()}`);
-  d.innerHTML = `<div class="ia-arriba"><b>${esc(nombreIA())}</b><small data-estado-texto>Conectando…</small></div>
-    <div class="ia-centro"><span class="ia-halo"></span>${esfera()}</div>
-    <div class="ia-sub" aria-live="polite"></div>
-    <div class="ia-botones"><span><button class="ia-redondo" data-mudo aria-label="Silenciar micrófono">${SVG.mic}</button><span class="ia-etiqueta">Silenciar</span></span>
-      <span><button class="ia-redondo colgar" data-colgar aria-label="Colgar">${SVG.colgar}</button><span class="ia-etiqueta">Colgar</span></span></div>`;
-  document.body.appendChild(d);
-  d.querySelector('[data-colgar]').onclick = colgar;
-  d.querySelector('[data-mudo]').onclick = (e) => {
-    if (!llamada) return;
-    llamada.mudo = !llamada.mudo; llamada.alMudo?.(llamada.mudo);
-    e.currentTarget.classList.toggle('mudo', llamada.mudo);
-    e.currentTarget.innerHTML = llamada.mudo ? SVG.micNo : SVG.mic;
-    e.currentTarget.nextElementSibling && (e.currentTarget.parentElement.querySelector('.ia-etiqueta').textContent = llamada.mudo ? 'Activar' : 'Silenciar');
-  };
-  d.addEventListener('keydown', (e) => { if (e.key === 'Escape') colgar(); });
-  setTimeout(() => d.querySelector('[data-colgar]').focus(), 50);
-  return d;
-}
-function estadoLlamada(estado, texto) {
-  const d = $('#ia-llamada'); if (!d) return;
-  d.dataset.estado = estado;
-  d.querySelector('[data-estado-texto]').textContent = texto || { conectando: 'Conectando…', escuchando: 'Te escucho…', pensando: 'Pensando…', hablando: 'Hablando…' }[estado] || '';
-}
-function subtitulo(quien, texto) { const s = $('#ia-llamada .ia-sub'); if (s) s.innerHTML = `<small>${esc(quien)}</small>${esc(texto)}`; }
-function pulso(n) { const e = $('#ia-llamada .ia-centro .ia-esfera'); if (e) { e.style.setProperty('--ia-nivel', n); clearTimeout(pulso.t); pulso.t = setTimeout(() => e.style.setProperty('--ia-nivel', 1), 140); } }
-
-// ¿El servidor no tiene la llave de voz realista? Se recuerda un día: así la llamada y «Escuchar» arrancan al instante con la voz
+// ¿El servidor no tiene la llave de voz realista? Se recuerda un día: así «Escuchar» arranca al instante con la voz
 // del dispositivo, sin una ida al servidor que además le quita al iPhone el permiso de hablar (solo habla si es dentro del toque).
 const sinVozReal = () => Date.now() - Number(localStorage.getItem('ia-sin-voz-real') || 0) < 864e5;
 const marcarSinVozReal = () => { try { localStorage.setItem('ia-sin-voz-real', String(Date.now())); } catch {} };
-// Llamada con Claude y la voz del dispositivo. Mientras saluda, este equipo ya consulta el resumen y la agenda de hoy y se los pasa
-// con la primera pregunta: así lo más común se responde en UNA vuelta al servidor y no en dos o tres.
-function llamadaConClaude() {
-  conversacionLlamada = [];
-  const datos = Promise.all([ejecutar('resumen', {}), ejecutar('agenda_de_hoy', {})]).catch(() => null);
-  let primera = true;
-  return llamadaPorTurnos(async (t) => {
-    let pregunta = t;
-    if (primera) {
-      primera = false;
-      const d = await datos;
-      if (d) pregunta = `(Datos de nodo de este momento; úsalos sin consultar si alcanzan. Resumen: ${JSON.stringify(d[0]).slice(0, 4000)}. Agenda de hoy: ${JSON.stringify(d[1]).slice(0, 4000)})\n\n${t}`;
-    }
-    return cerebroReal(pregunta, true);
-  });
-}
-async function llamar() {
-  if (llamada) return;
-  try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {} // iPhone: deja la voz habilitada desde este toque
-  cerrarPanel();
-  $('#ia-orbe') && ($('#ia-orbe').hidden = true);
-  pantallaLlamada();
-  estadoLlamada('conectando');
-  try { llamada = !real() ? llamadaPorTurnos(cerebroDemo) : sinVozReal() ? llamadaConClaude() : await llamadaReal(); }
-  catch (e) {
-    // Sin la llave de voz realista (solo está la de Claude): la llamada sigue con Claude pensando y la voz del dispositivo
-    if (real() && /llave de voz/.test(e.message || '') && llamada === null && $('#ia-llamada')) { marcarSinVozReal(); llamada = llamadaConClaude(); return; }
-    estadoLlamada('error', 'No se pudo conectar'); subtitulo(nombreIA(), e.message || String(e)); setTimeout(colgar, 3500);
-  }
-}
-function colgar() {
-  const l = llamada; llamada = null;
-  try { l?.cerrar(); } catch {}
-  try { speechSynthesis.cancel(); } catch {}
-  $('#ia-llamada')?.remove();
-  const o = $('#ia-orbe'); if (o) o.hidden = false;
-}
-
-// Llamada POR TURNOS: dictado del dispositivo → cerebro (demo, o Claude si no hay voz realista) → voz del dispositivo.
-function llamadaPorTurnos(cerebro) {
-  if (!Reconocer) { subtitulo(nombreIA(), 'Este navegador no deja dictar. Prueba con Chrome.'); estadoLlamada('error', 'Sin micrófono'); return { cerrar() {} }; }
-  const l = { mudo: false, vivo: true, r: null };
-  const escuchar = () => {
-    if (!l.vivo || l.mudo) return;
-    const r = new Reconocer(); l.r = r;
-    r.lang = 'es-CO'; r.interimResults = true; r.continuous = false;
-    let dicho = '';
-    r.onresult = (e) => { dicho = [...e.results].map((x) => x[0].transcript).join(''); subtitulo('Tú', dicho); pulso(1.06 + Math.random() * .06); };
-    r.onend = async () => {
-      if (!l.vivo) return;
-      if (!dicho.trim()) return setTimeout(escuchar, 250);
-      estadoLlamada('pensando');
-      historial.push({ quien: 'yo', texto: dicho });
-      const resp = await cerebro(dicho).catch((e) => 'No pude responder: ' + e.message);
-      historial.push({ quien: 'ella', texto: resp });
-      if (!l.vivo) return;
-      estadoLlamada('hablando'); subtitulo(nombreIA(), resp);
-      hablarNavegador(resp, () => { if (l.vivo) { estadoLlamada('escuchando'); escuchar(); } });
-    };
-    r.onerror = (e) => { if (e.error === 'not-allowed') { estadoLlamada('error', 'Sin permiso del micrófono'); subtitulo(nombreIA(), 'Dale permiso al micrófono para hablar conmigo.'); l.vivo = false; } };
-    estadoLlamada('escuchando');
-    try { r.start(); } catch {}
-  };
-  const saludo = `${hola()}, ¿cómo estás? ¿En qué te puedo ayudar?`;
-  estadoLlamada('hablando'); subtitulo(nombreIA(), saludo);
-  hablarNavegador(saludo, escuchar);
-  l.alMudo = (m) => { if (m) { try { l.r?.abort(); } catch {} estadoLlamada('escuchando', 'Micrófono silenciado'); } else escuchar(); };
-  l.cerrar = () => { l.vivo = false; try { l.r?.abort(); } catch {} };
-  return l;
-}
-
-// Llamada REAL: voz en tiempo real por WebRTC. La función `asistente` crea una llave TEMPORAL (dura un minuto para conectar) con las
-// instrucciones, la voz elegida y las consultas; el audio va directo entre este equipo y el proveedor de voz. Cuando la voz pide una
-// consulta, este equipo la corre (con la sesión de la persona) y le devuelve el resultado por el canal de datos.
-async function llamadaReal() {
-  const s = await E.db.funcion('asistente', { accion: 'voz', colegio_id: E.colegio.id, nombre: nombreIA(), llamarme: miNombre(), rol: E.rol, voz: prefs().voz || 'marin' });
-  if (!s?.clave) throw new Error(s?.error || 'El servidor no entregó la sesión de voz.');
-  const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  const pc = new RTCPeerConnection();
-  const audio = new Audio(); audio.autoplay = true;
-  const l = { mudo: false, pc, mic };
-  let ctx = null, raf = 0;
-  pc.ontrack = (e) => {
-    audio.srcObject = e.streams[0];
-    try { // el orbe se mueve con la voz de la asistente
-      ctx = new AudioContext();
-      const an = ctx.createAnalyser(); an.fftSize = 256;
-      ctx.createMediaStreamSource(e.streams[0]).connect(an);
-      const datos = new Uint8Array(an.frequencyBinCount);
-      const mover = () => { an.getByteFrequencyData(datos); const prom = datos.reduce((a, b) => a + b, 0) / datos.length; const e2 = $('#ia-llamada .ia-centro .ia-esfera'); e2?.style.setProperty('--ia-nivel', 1 + Math.min(.35, prom / 260)); raf = requestAnimationFrame(mover); };
-      mover();
-    } catch {}
-  };
-  mic.getTracks().forEach((t) => pc.addTrack(t, mic));
-  const dc = pc.createDataChannel('oai-events');
-  let dichoYo = '', dichoElla = '';
-  dc.onmessage = async (ev) => {
-    let m; try { m = JSON.parse(ev.data); } catch { return; }
-    switch (m.type) {
-      case 'input_audio_buffer.speech_started': estadoLlamada('escuchando'); break;
-      case 'input_audio_buffer.speech_stopped': estadoLlamada('pensando'); break;
-      case 'conversation.item.input_audio_transcription.completed': dichoYo = m.transcript || ''; if (dichoYo) { subtitulo('Tú', dichoYo); historial.push({ quien: 'yo', texto: dichoYo }); } break;
-      case 'response.output_audio_transcript.delta': case 'response.audio_transcript.delta': dichoElla += m.delta || ''; estadoLlamada('hablando'); subtitulo(nombreIA(), dichoElla); break;
-      case 'response.output_audio_transcript.done': case 'response.audio_transcript.done': if (dichoElla) historial.push({ quien: 'ella', texto: dichoElla }); dichoElla = ''; break;
-      case 'response.done': estadoLlamada('escuchando'); break;
-      case 'response.function_call_arguments.done': {
-        let args = {}; try { args = JSON.parse(m.arguments || '{}'); } catch {}
-        estadoLlamada('pensando', 'Consultando…');
-        const out = await ejecutar(m.name, args);
-        if (dc.readyState !== 'open') return;
-        dc.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: m.call_id, output: JSON.stringify(out) } }));
-        dc.send(JSON.stringify({ type: 'response.create' }));
-        break;
-      }
-      case 'error': subtitulo(nombreIA(), 'Error de voz: ' + (m.error?.message || '')); break;
-    }
-  };
-  dc.onopen = () => { estadoLlamada('hablando'); dc.send(JSON.stringify({ type: 'response.create', response: { instructions: `Saluda diciendo exactamente: «${hola()}, ¿cómo estás? ¿En qué te puedo ayudar?»` } })); };
-  const oferta = await pc.createOffer();
-  await pc.setLocalDescription(oferta);
-  const r = await fetch(s.url || 'https://api.openai.com/v1/realtime/calls', { method: 'POST', body: oferta.sdp, headers: { Authorization: `Bearer ${s.clave}`, 'Content-Type': 'application/sdp' } });
-  if (!r.ok) throw new Error('El servicio de voz no respondió (' + r.status + ').');
-  await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
-  l.alMudo = (m) => mic.getAudioTracks().forEach((t) => (t.enabled = !m));
-  const fin = setTimeout(() => { subtitulo(nombreIA(), 'Llevamos 10 minutos; cuelgo para cuidar el consumo. Puedes volver a llamarme.'); setTimeout(colgar, 2500); }, 10 * 60000);
-  l.cerrar = () => { clearTimeout(fin); cancelAnimationFrame(raf); try { dc.close(); } catch {} pc.close(); mic.getTracks().forEach((t) => t.stop()); audio.srcObject = null; ctx?.close().catch(() => {}); };
-  return l;
-}
 
 // Para la función del servidor y las pruebas
 export { DEFINICIONES };
