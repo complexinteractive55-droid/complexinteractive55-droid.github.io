@@ -86,7 +86,7 @@ function estilos() {
   .ia-cab .ia-mini .ia-inicial { font-size: 17px; }
   .ia-cab .crece { flex: 1; min-width: 0; } .ia-cab b { display: block; font-size: 17px; } .ia-cab small { display: block; color: var(--texto-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ia-cab .btn-icono { min-width: 44px; min-height: 44px; }
-  .ia-chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; scroll-behavior: smooth; }
+  .ia-chat { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px; display: flex; flex-direction: column; gap: 10px; scroll-behavior: smooth; }
   .ia-msg { max-width: 86%; padding: 10px 14px; border-radius: 18px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; animation: ia-entra .25s ease; }
   .ia-msg.yo { align-self: flex-end; background: var(--primario); color: var(--primario-texto); border-bottom-right-radius: 6px; }
   .ia-msg.ella { align-self: flex-start; background: var(--superficie-2, #eef1f7); border-bottom-left-radius: 6px; }
@@ -103,13 +103,16 @@ function estilos() {
   .ia-escribir .btn-icono { min-width: 44px; min-height: 44px; border-radius: 50%; }
   .ia-escribir .ia-enviar { background: var(--primario); color: var(--primario-texto); }
   .ia-escribir .ia-dictar.activo { background: #ff4d6d; color: #fff; animation: ia-late 1.2s infinite; }
-  .ia-config { padding: 20px; display: grid; gap: 14px; overflow-y: auto; }
+  .ia-config { padding: 20px; display: grid; gap: 14px; overflow-y: auto; overscroll-behavior: contain; }
+  .ia-escribir textarea { overscroll-behavior: contain; }
+  html.ia-bloqueo, html.ia-bloqueo body { overflow: hidden; overscroll-behavior: none; }
   .ia-config h2 { margin: 0; font-size: 21px; } .ia-config .ayuda { margin: 0; }
   .ia-config .ia-grande { position: relative; width: 96px; height: 96px; justify-self: center; filter: drop-shadow(0 10px 26px rgba(80, 60, 200, .4)); }
   .ia-config .ia-grande .ia-inicial { font-size: 40px; }
   .ia-config label { display: grid; gap: 6px; font-weight: 600; } .ia-voz { display: flex; gap: 8px; } .ia-voz select { flex: 1; min-width: 0; } .ia-oir { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } .ia-oir svg { width: 18px; height: 18px; } .ia-config input[type=text], .ia-config select { min-height: 44px; }
   .ia-config .ia-check { display: flex; gap: 10px; align-items: center; font-weight: 500; }
   .ia-config .ia-check input { width: 22px; height: 22px; }
+  .ia-registro summary { cursor: pointer; color: var(--texto-2); font-size: 14px; } .ia-registro pre { margin: 8px 0 0; font-size: 12px; white-space: pre-wrap; max-height: 220px; overflow: auto; color: var(--texto-2); }
   @keyframes ia-aparece { from { opacity: 0; } }
   @keyframes ia-respira { 50% { transform: scale(1.12); opacity: .6; } }
   @media (prefers-reduced-motion: reduce) { .ia-esfera, .ia-halo, .ia-burbuja, .ia-panel, .ia-msg { animation: none !important; } }
@@ -149,7 +152,7 @@ export function actualizar() {
 export function apagar() {
   clearInterval(vigilante); vigilante = null;
   clearTimeout(avisar.espera);
-  $('#ia-orbe')?.remove(); $('#ia-burbuja')?.remove(); $('#ia-panel')?.remove();
+  $('#ia-panel')?.ajusteTeclado?.(); $('#ia-orbe')?.remove(); $('#ia-burbuja')?.remove(); $('#ia-panel')?.remove(); fijarFondo(false);
   historial = []; conversacion = []; montadoPara = '';
 }
 function pintarOrbe(n = pendientesAviso) {
@@ -247,6 +250,30 @@ function avisar(texto, acciones = [], cuenta = 1, yaContado = false) {
 }
 
 // ---------------------------------------------------------------- Panel de chat
+// Con el chat abierto en el celular, la página de atrás queda QUIETA (Fabio, 11-dic: «cuando se hace scroll hacia abajo pareciera que
+// se estuviera moviendo la ventana del fondo»). Safari del iPhone no respeta overflow:hidden en el body: se fija el body en su sitio
+// (position:fixed con el desplazamiento guardado) y al cerrar vuelve exactamente a donde estaba. Además se cancela cualquier
+// deslizamiento que no caiga sobre algo que de verdad se desplaza (encabezado, sugerencias, caja de escribir corta).
+let fondoY = null;
+function fijarFondo(si) {
+  const b = document.body, h = document.documentElement;
+  if (si && fondoY === null && innerWidth <= 560) {
+    fondoY = scrollY;
+    Object.assign(b.style, { position: 'fixed', top: `-${fondoY}px`, left: '0', right: '0', width: '100%' });
+    h.classList.add('ia-bloqueo');
+  } else if (!si && fondoY !== null) {
+    const y = fondoY; fondoY = null;
+    Object.assign(b.style, { position: '', top: '', left: '', right: '', width: '' });
+    h.classList.remove('ia-bloqueo');
+    scrollTo(0, y);
+  }
+}
+const sePuedeMover = (el) => { for (; el && el.id !== 'ia-panel'; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return true; return false; };
+document.addEventListener('touchmove', (e) => {
+  if (fondoY === null || e.touches.length > 1) return;
+  if (!e.target.closest?.('#ia-panel') || !sePuedeMover(e.target)) e.preventDefault();
+}, { passive: false });
+
 let historial = []; // [{ quien: 'yo'|'ella', texto }]
 function abrirPanel(conPregunta) {
   $('#ia-burbuja')?.remove(); pendientesAviso = 0; pintarOrbe();
@@ -258,6 +285,7 @@ function abrirPanel(conPregunta) {
     document.body.appendChild(p);
     $('#ia-orbe').hidden = true;
   }
+  fijarFondo(true);
   p.innerHTML = `
     <header class="ia-cab"><span class="ia-mini">${esfera()}</span><span class="crece"><b>${esc(nombreIA())}</b><small>${real() ? 'Tu asistente de nodo' : 'Modo demo'}</small></span>
       <button class="btn-icono" data-config aria-label="Ajustes de la asistente" title="Ajustes">${SVG.tuerca}</button>
@@ -301,11 +329,16 @@ function abrirPanel(conPregunta) {
   // hacia arriba). En el celular el panel se ajusta al área que de verdad se ve (visualViewport).
   const vv = window.visualViewport;
   if (vv && !p.ajusteTeclado) {
+    // Solo cuando cambia el alto (se abre o se cierra el teclado) se baja el chat, y solo si la persona ya estaba abajo: antes se
+    // bajaba también en cada «scroll» del visor y el chat saltaba al final mientras la persona leía hacia arriba (11-dic).
+    let altoAntes = 0;
     const ajustar = () => {
       if (!document.body.contains(p)) return;
       if (innerWidth > 560) { p.style.top = p.style.height = p.style.bottom = ''; return; }
+      const c = p.querySelector('.ia-chat');
+      const abajo = c && c.scrollHeight - c.scrollTop - c.clientHeight < 60;
       p.style.top = Math.max(0, vv.offsetTop) + 'px'; p.style.bottom = 'auto'; p.style.height = vv.height + 'px';
-      const c = p.querySelector('.ia-chat'); if (c) c.scrollTop = c.scrollHeight;
+      if (Math.abs(vv.height - altoAntes) > 1) { if (abajo && c) c.scrollTop = c.scrollHeight; altoAntes = vv.height; }
     };
     vv.addEventListener('resize', ajustar); vv.addEventListener('scroll', ajustar);
     p.ajusteTeclado = () => { vv.removeEventListener('resize', ajustar); vv.removeEventListener('scroll', ajustar); };
@@ -313,7 +346,7 @@ function abrirPanel(conPregunta) {
   }
   if (conPregunta) preguntar(conPregunta); else if (!matchMedia('(pointer: coarse)').matches) ta.focus(); // en el celular no se abre el teclado solo: tapaba las sugerencias
 }
-function cerrarPanel() { dictando?.abortar(); $('#ia-panel')?.ajusteTeclado?.(); $('#ia-panel')?.remove(); const o = $('#ia-orbe'); if (o) { o.hidden = false; o.focus(); } }
+function cerrarPanel() { dictando?.abortar(); $('#ia-panel')?.ajusteTeclado?.(); $('#ia-panel')?.remove(); fijarFondo(false); const o = $('#ia-orbe'); if (o) { o.hidden = false; o.focus(); } }
 // La IA a veces responde con **negrita**: se muestra como negrita (el texto ya va escapado, así que no entra HTML ajeno)
 const conFormato = (t) => esc(t).replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|\n)#{1,4} +/g, '$1');
 const burbuja = (m) => `<div class="ia-msg ${m.quien}">${m.quien === 'ella' ? conFormato(m.texto) : esc(m.texto)}</div>`;
@@ -327,6 +360,7 @@ function sugerencias() {
 function configurar(luego) {
   let p = $('#ia-panel');
   if (!p) { p = document.createElement('section'); p.className = 'ia-panel'; p.id = 'ia-panel'; p.setAttribute('role', 'dialog'); document.body.appendChild(p); $('#ia-orbe').hidden = true; }
+  fijarFondo(true);
   const pr = prefs(), nuevo = !pr.nombre;
   p.setAttribute('aria-label', 'Ajustes de la asistente');
   p.innerHTML = `<header class="ia-cab"><span class="crece"><b>${nuevo ? 'Tu asistente' : 'Ajustes de ' + esc(pr.nombre)}</b><small>Solo tú la ves</small></span>
@@ -341,6 +375,7 @@ function configurar(luego) {
         <button type="button" class="btn ia-oir" data-oir title="Escuchar esta voz">${SVG.altavoz}<span>Escuchar</span></button></span></label>
       <label class="ia-check"><input type="checkbox" name="hablarAvisos" ${pr.hablarAvisos ? 'checked' : ''}> Leerme los avisos en voz alta</label>
       <button class="btn btn-primario btn-ancho">${nuevo ? 'Empezar' : 'Guardar'}</button>
+      ${dictadoPosible() && registroDictado().length ? `<details class="ia-registro"><summary>Registro del dictado</summary><pre>${esc(registroDictado().slice(-40).join('\n'))}</pre></details>` : ''}
     </form>`;
   const sel = p.querySelector('select[name=voz]'), oir = p.querySelector('[data-oir]');
   sel.addEventListener('change', () => oirVoz(sel.value, oir)); // al elegir una voz, la saluda: «Hola, …, esta es mi voz»
@@ -498,42 +533,97 @@ const FALLAS_DICTADO = {
   'no-speech': 'No te escuché. Toca el micrófono y habla cerca del teléfono.',
   'language-not-supported': 'Este equipo no dicta en español. Prueba con el micrófono del teclado.',
 };
+// 11-dic noche (Fabio: «el dictado se carga por partes; la primera vez sale bien, pero cuando lo vuelves a intentar ya no funciona»).
+// Causas en Safari del iPhone: (1) volver a arrancar el reconocimiento SIN un toque (en cada pausa) puede quedarse «colgado»: no oye
+// nada pero sigue con el micrófono tomado, así que lo dicho después de la pausa se pierde («por partes») y el siguiente intento ya no
+// consigue el micrófono («la segunda vez no funciona»); (2) a veces stop() nunca avisa el final. Ahora:
+//  • escucha en modo CONTINUO, arrancado dentro del toque: las pausas normales ya no cortan nada;
+//  • antes de arrancar se SUELTA cualquier reconocedor anterior que haya quedado vivo (solo uno puede tener el micrófono);
+//  • vigías de tiempo: si no arranca, o si al parar no avisa el final, se aborta y se libera el micrófono;
+//  • Safari (y algunos Android) repiten en la lista de resultados lo ya dicho, acumulado: se une sin repetir;
+//  • si el equipo corta solo tras un silencio largo, NO se vuelve a arrancar sin toque: se apaga SIN perder el texto y lo dice
+//    (tocar el micrófono otra vez sigue sumando al mismo texto).
+// Un registro corto (solo eventos y tiempos, nunca lo dictado) queda en el equipo para revisar fallas: Ajustes → «Registro del dictado».
+FALLAS_DICTADO['no-arranca'] = 'El micrófono no respondió. Tócalo otra vez; si sigue igual, usa el micrófono del teclado.';
+FALLAS_DICTADO['se-corto'] = 'El micrófono se apagó en una pausa larga. Lo que dijiste quedó escrito: toca el micrófono para seguir.';
+const REG_DICTADO = 'nodo_ia_dictado_reg';
+function anotarDictado(ev) {
+  try { const l = JSON.parse(localStorage.getItem(REG_DICTADO) || '[]'); l.push(`${new Date().toLocaleTimeString('es-CO', { hour12: false })} ${ev}`); localStorage.setItem(REG_DICTADO, JSON.stringify(l.slice(-80))); } catch {}
+}
+const registroDictado = () => { try { return JSON.parse(localStorage.getItem(REG_DICTADO) || '[]'); } catch { return []; } };
+// Une la lista de resultados sin repetir: si un resultado ya trae todo lo anterior (Safari lo acumula), lo reemplaza
+const normal = (t) => t.toLowerCase().replace(/[.,;:¿?¡!]/g, '').replace(/\s+/g, ' ').trim();
+function unirResultados(lista) {
+  let acc = '';
+  for (const r of lista) {
+    const t = String(r?.[0]?.transcript || '').trim(); if (!t) continue;
+    const a = normal(acc), n = normal(t);
+    if (!a || n.startsWith(a)) acc = t; // el nuevo ya incluye lo anterior
+    else if (a.endsWith(n)) continue; // repetición de lo último
+    else acc += ' ' + t;
+  }
+  return acc.trim();
+}
+let recVivo = null; // el último reconocedor que pudo quedar con el micrófono
+function soltarMicrofono() {
+  const r = recVivo; recVivo = null; if (!r) return;
+  r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = null;
+  try { r.abort(); } catch {}
+}
 function dictar(boton, ta) {
-  if (dictando) { dictando.parar(); return; }
-  let fijo = ta.value.trim() ? ta.value.trim() + ' ' : ''; // lo ya escrito y los tramos terminados
-  let vivo = true, rec = null, listo, oyo = false, tramos = 0, mudos = 0;
+  if (dictando && !dictando.parando) { dictando.parar(); return; }
+  if (dictando) { anotarDictado('tocado otra vez mientras paraba'); dictando.abortar(); } // no se queda «sordo» esperando un final que no llega
+  if (recVivo) { anotarDictado('suelta un micrófono que había quedado tomado'); soltarMicrofono(); }
+  let fijo = ta.value.trim() ? ta.value.trim() + ' ' : ''; // lo ya escrito y lo dictado en arranques anteriores
+  let vivo = true, rec = null, listo, oyo = false, vigia = 0;
   const sesion = { escribe: true, terminado: new Promise((ok) => (listo = ok)) };
   const placeholder = ta.placeholder;
   const terminar = (falla) => {
-    vivo = false; if (dictando === sesion) dictando = null;
+    if (sesion.cerrada) return; sesion.cerrada = true;
+    vivo = false; clearTimeout(vigia); if (dictando === sesion) dictando = null;
+    if (rec && recVivo === rec) soltarMicrofono();
     boton.classList.remove('activo'); ta.placeholder = placeholder; listo();
+    anotarDictado('apagado' + (falla ? ' (' + falla + ')' : ''));
     if (falla && sesion.escribe) nota(FALLAS_DICTADO[falla] || 'El dictado se detuvo. Toca el micrófono otra vez o usa el micrófono del teclado.');
   };
-  const arrancar = () => {
-    const r = new Reconocer(); rec = r; tramos++;
-    r.lang = 'es-CO'; r.interimResults = true; r.continuous = false;
-    let tramo = '', falla = '';
+  const arrancar = (espera) => {
+    const r = new Reconocer(); rec = r; recVivo = r;
+    r.lang = 'es-CO'; r.interimResults = true; r.continuous = true;
+    const base = fijo; let arranco = false, falla = '', texto = '';
+    r.onstart = r.onaudiostart = () => { if (arranco) return; arranco = true; clearTimeout(vigia); anotarDictado('escuchando'); };
     r.onresult = (e) => {
+      if (!arranco) { arranco = true; clearTimeout(vigia); }
       if (!sesion.escribe) return;
-      tramo = [...e.results].map((x) => x[0].transcript).join('').trim();
-      if (tramo) { oyo = true; mudos = 0; }
-      ta.value = (fijo + tramo).trim(); ta.dispatchEvent(new Event('input'));
+      texto = unirResultados(e.results);
+      if (texto) oyo = true;
+      ta.value = (base + texto).trim(); ta.dispatchEvent(new Event('input'));
     };
-    r.onerror = (e) => { falla = e.error || 'desconocido'; };
+    r.onerror = (e) => { falla = e.error || 'desconocido'; anotarDictado('error ' + falla); };
     r.onend = () => {
-      if (tramo) fijo = (fijo + tramo).trim() + ' ';
-      if (!tramo && (!falla || falla === 'no-speech')) mudos++;
-      const seguir = vivo && tramos < 40 && mudos < 3 && (!falla || falla === 'no-speech' || falla === 'aborted');
-      if (seguir) { try { arrancar(); return; } catch { if (oyo) return terminar(); return terminar('desconocido'); } }
-      if (!vivo || oyo) return terminar(falla && !['no-speech', 'aborted'].includes(falla) && !oyo ? falla : ''); // si ya hay texto, se queda
-      terminar(falla || (mudos >= 3 ? 'no-speech' : 'desconocido'));
+      if (rec !== r) return;
+      clearTimeout(vigia); if (recVivo === r) recVivo = null;
+      if (texto) fijo = (base + texto).trim() + ' ';
+      anotarDictado(`fin del tramo (${texto.length} letras${falla ? ', ' + falla : ''})`);
+      if (!vivo) return terminar();
+      const grave = falla && !['no-speech', 'aborted'].includes(falla);
+      if (grave) return terminar(oyo ? '' : falla); // si ya hay texto, se queda sin aviso
+      if (!oyo) return terminar(falla || 'no-speech');
+      terminar('se-corto'); // NO se vuelve a arrancar sin un toque: en el iPhone eso deja el micrófono colgado
     };
+    // Vigía: si el equipo no empieza a escuchar a tiempo (Safari sin toque se queda colgado), se libera el micrófono
+    clearTimeout(vigia);
+    vigia = setTimeout(() => { if (rec === r && !arranco && vivo) { anotarDictado('no arrancó'); terminar(oyo ? 'se-corto' : 'no-arranca'); } }, espera);
     r.start();
   };
-  sesion.parar = () => { vivo = false; try { rec?.stop(); } catch { terminar(); } setTimeout(() => { if (dictando === sesion) sesion.abortar(); }, 3000); }; // si el equipo nunca avisa el final, se apaga igual
-  sesion.abortar = () => { vivo = false; sesion.escribe = false; try { rec?.abort(); } catch {} terminar(); };
+  sesion.parar = () => {
+    if (!vivo) return; vivo = false; sesion.parando = true; clearTimeout(vigia);
+    try { rec?.stop(); } catch { return terminar(); }
+    vigia = setTimeout(() => { if (dictando === sesion) { anotarDictado('al parar no avisó el final'); sesion.abortar(); } }, 1500);
+  };
+  sesion.abortar = () => { vivo = false; sesion.escribe = false; terminar(); };
   dictando = sesion; boton.classList.add('activo'); ta.placeholder = 'Te escucho… toca Enviar cuando termines';
-  try { arrancar(); } catch { terminar('desconocido'); }
+  anotarDictado('micrófono tocado');
+  try { arrancar(8000); } catch (e) { anotarDictado('no se pudo arrancar: ' + (e?.name || e)); terminar('no-arranca'); } // 8 s: la primera vez el iPhone pide permiso
 }
 async function terminarDictado() {
   const s = dictando; if (!s) return;
