@@ -323,7 +323,8 @@ function abrirPanel(conPregunta) {
   };
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); p.querySelector('form').requestSubmit(); } });
   ta.addEventListener('input', () => { ta.style.height = ''; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; });
-  p.querySelector('.ia-dictar')?.addEventListener('click', (e) => dictar(e.currentTarget, ta));
+  const mic = p.querySelector('.ia-dictar');
+  if (mic) { mic.addEventListener('touchstart', () => anotarDictado('dedo en el micrófono'), { passive: true }); alSoltar(mic, () => dictar(mic, ta)); }
   p.onkeydown = (e) => { if (e.key === 'Escape') cerrarPanel(); };
   // iPhone: el teclado NO achica la pantalla, tapa la parte de abajo (la caja de escribir quedaba oculta y el encabezado se iba
   // hacia arriba). En el celular el panel se ajusta al área que de verdad se ve (visualViewport).
@@ -345,6 +346,25 @@ function abrirPanel(conPregunta) {
     ajustar();
   }
   if (conPregunta) preguntar(conPregunta); else if (!matchMedia('(pointer: coarse)').matches) ta.focus(); // en el celular no se abre el teclado solo: tapaba las sugerencias
+}
+// iPhone: a veces el botón se marca bajo el dedo pero el «click» nunca llega (video de Fabio, 12-dic: el segundo toque al micrófono
+// no hizo nada, ni rojo ni aviso). El botón responde al SOLTAR el dedo encima (touchend, que Safari sí cuenta como toque de la
+// persona para abrir el micrófono); el click queda para mouse y teclado, y no repite si el dedo ya respondió.
+function alSoltar(el, accion) {
+  let ini = null, porDedo = 0;
+  el.addEventListener('touchstart', (e) => { const t = e.touches[0]; ini = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+  el.addEventListener('touchcancel', () => { ini = null; }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0], i = ini; ini = null;
+    if (!i || !t || e.touches.length) return;
+    const encima = el.contains(document.elementFromPoint(t.clientX, t.clientY)) || Math.hypot(t.clientX - i.x, t.clientY - i.y) < 12;
+    if (!encima) return; // deslizó el dedo fuera del botón: no cuenta (como un botón normal)
+    e.preventDefault(); porDedo = Date.now(); accion();
+  });
+  el.addEventListener('click', (e) => { // el click que el mismo dedo produce después no repite; el de mouse o teclado sí cuenta
+    if (Date.now() - porDedo < 800 && e.pointerType !== 'mouse' && e.detail !== 0) { e.preventDefault(); return; }
+    accion();
+  });
 }
 function cerrarPanel() { dictando?.abortar(); $('#ia-panel')?.ajusteTeclado?.(); $('#ia-panel')?.remove(); fijarFondo(false); const o = $('#ia-orbe'); if (o) { o.hidden = false; o.focus(); } }
 // La IA a veces responde con **negrita**: se muestra como negrita (el texto ya va escapado, así que no entra HTML ajeno)
