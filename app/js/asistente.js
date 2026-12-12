@@ -591,6 +591,7 @@ function soltarMicrofono() {
   try { r.abort(); } catch {}
 }
 function dictar(boton, ta) {
+  if (ES_IPHONE) return dictarIPhone(boton, ta);
   if (dictando && !dictando.parando) { dictando.parar(); return; }
   if (dictando) { anotarDictado('tocado otra vez mientras paraba'); dictando.abortar(); } // no se queda «sordo» esperando un final que no llega
   if (recVivo) { anotarDictado('suelta un micrófono que había quedado tomado'); soltarMicrofono(); }
@@ -645,8 +646,75 @@ function dictar(boton, ta) {
   anotarDictado('micrófono tocado');
   try { arrancar(8000); } catch (e) { anotarDictado('no se pudo arrancar: ' + (e?.name || e)); terminar('no-arranca'); } // 8 s: la primera vez el iPhone pide permiso
 }
+// 12-dic (video de Fabio): en el iPhone el SEGUNDO dictado enciende el micrófono (se ve en la barra) pero Safari no entrega ni una
+// palabra. Es una falla de Safari (WebKit 321436, iOS 26–27): si una escucha se CORTA (stop/abort, p. ej. al tocar Enviar mientras
+// escucha), las siguientes quedan «sordas» hasta cerrar Safari o esperar un par de minutos; recargar no sirve. Lo que sí funciona según
+// esos reportes: (1) una frase corta con la voz del teléfono JUSTO antes de cada escucha, (2) una frase por escucha (no continuo) y
+// (3) NUNCA cortarla: termina sola cuando la persona deja de hablar. Así se hace en el iPhone (Android y computador siguen igual):
+// toque → Gloria dice «Te escucho» → la persona habla → al callarse el texto queda en la caja. Tocar el micrófono mientras escucha
+// no corta nada; Enviar espera a que termine sola.
+const ES_IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+FALLAS_DICTADO.sordo = 'No me llegó lo que dijiste. Toca el micrófono, espera a que diga «Te escucho» y habla. Si sigue sin escribir, usa el micrófono del teclado.';
+function dictarIPhone(boton, ta) {
+  if (dictando) { // ya escucha (o se prepara): NO se corta, se deja terminar sola
+    anotarDictado('tocado mientras escuchaba: se deja terminar sola');
+    ta.placeholder = 'Termino cuando dejes de hablar…'; return;
+  }
+  const fijo = ta.value.trim() ? ta.value.trim() + ' ' : '';
+  let listo, rec = null, texto = '', falla = '', vigia = 0, oyo = false, empezo = false;
+  const sesion = { iphone: true, escribe: true, terminado: new Promise((ok) => (listo = ok)) };
+  const placeholder = ta.placeholder;
+  const terminar = (aviso) => {
+    if (sesion.cerrada) return; sesion.cerrada = true; clearTimeout(vigia);
+    if (dictando === sesion) dictando = null;
+    if (rec) rec.onresult = rec.onerror = rec.onend = rec.onstart = null; // sin abort(): cortar deja sordo al iPhone
+    boton.classList.remove('activo'); ta.placeholder = placeholder; listo();
+    anotarDictado('apagado' + (aviso ? ' (' + aviso + ')' : ''));
+    if (aviso && sesion.escribe) nota(FALLAS_DICTADO[aviso] || FALLAS_DICTADO.sordo);
+  };
+  // Vigía: si el iPhone no avisa nada en 12 s, se suelta la pantalla (sin cortar el micrófono: termina solo)
+  const reloj = () => { clearTimeout(vigia); vigia = setTimeout(() => { anotarDictado('sin noticias del iPhone'); terminar(oyo ? '' : 'sordo'); }, 12000); };
+  sesion.parar = () => {}; // en el iPhone nunca se corta
+  sesion.abortar = () => { sesion.escribe = false; terminar(); };
+  const escuchar = () => {
+    if (sesion.cerrada || empezo) return; empezo = true;
+    const r = new Reconocer(); rec = r;
+    r.lang = 'es-CO'; r.interimResults = true; r.continuous = false;
+    const t0 = performance.now();
+    r.onstart = () => { anotarDictado(`escuchando (${Math.round(performance.now() - t0)} ms)`); if (sesion.escribe) ta.placeholder = 'Te escucho… habla y espera un momento'; };
+    r.onresult = (e) => {
+      if (!sesion.escribe) return;
+      texto = unirResultados(e.results); if (texto) oyo = true;
+      ta.value = (fijo + texto).trim(); ta.dispatchEvent(new Event('input')); reloj();
+    };
+    r.onerror = (e) => { falla = e.error || 'desconocido'; anotarDictado('error ' + falla); };
+    r.onend = () => {
+      anotarDictado(`fin (${texto.length} letras${falla ? ', ' + falla : ''})`);
+      if (oyo) return terminar();
+      terminar(['not-allowed', 'service-not-allowed', 'language-not-supported', 'network', 'audio-capture'].includes(falla) ? falla : 'sordo');
+    };
+    try { r.start(); } catch (e) { anotarDictado('no se pudo arrancar: ' + (e?.name || e)); return terminar('no-arranca'); }
+    reloj();
+  };
+  dictando = sesion; boton.classList.add('activo'); ta.placeholder = 'Un momento…';
+  anotarDictado('micrófono tocado (iPhone)');
+  try { // primero «Te escucho» con la voz del teléfono (dentro del toque); al terminar de hablar empieza a escuchar
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance('Te escucho');
+    const v = vozNavegador(); if (v) u.voice = v;
+    u.lang = v?.lang || 'es-CO'; u.rate = 1.05;
+    u.onend = u.onerror = () => setTimeout(escuchar, 150);
+    speechSynthesis.speak(u);
+    setTimeout(escuchar, 3000); // si el iPhone no avisa que terminó de hablar
+  } catch { escuchar(); }
+  reloj();
+}
 async function terminarDictado() {
   const s = dictando; if (!s) return;
+  if (s.iphone) { // no se corta: se espera a que termine sola (al callarse la persona)
+    await Promise.race([s.terminado, new Promise((ok) => setTimeout(ok, 7000))]);
+    s.escribe = false; if (dictando === s) s.abortar(); return;
+  }
   s.parar();
   await Promise.race([s.terminado, new Promise((ok) => setTimeout(ok, 2500))]);
   s.escribe = false; if (dictando === s) s.abortar();
